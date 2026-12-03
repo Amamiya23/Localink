@@ -1,0 +1,41 @@
+# Operating system and editor state
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, temporary files and caches
+*.log
+*.tmp
+.cache/
+__pycache__/
+*.py[cod]
+
+# Common generated dependencies, build output and test artifacts
+node_modules/
+dist/
+build/
+coverage/
+.pytest_cache/
+.venv/
+venv/
+# 本机 AI 开发工具与记忆，不纳入开源仓库
+/.agents/
+/.codex/
+/.trellis/
+/AGENTS.md
+/.gitattributes

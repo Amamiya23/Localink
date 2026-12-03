@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Localink App Icon</title>
+  <defs>
+    <linearGradient id="bgSky" x1="18" y1="0" x2="238" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#0090FF"/>
+      <stop offset="100%" stop-color="#0066CC"/>
+    </linearGradient>
+    <radialGradient id="glSky" cx="66" cy="38" r="175" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bubMint" x1="90" y1="46" x2="220" y2="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <linearGradient id="bubPearl" x1="44" y1="98" x2="176" y2="202" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EAF4FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="58" fill="url(#bgSky)"/>
+  <rect x="0" y="0" width="256" height="256" rx="58" fill="url(#glSky)"/>
+  <path fill="url(#bubMint)" d="M 118 46 H 184 A 28 28 0 0 1 212 74 V 110 C 212 124 214 134 220 142 C 208 141 196 138 186 138 H 118 A 28 28 0 0 1 90 110 V 74 A 28 28 0 0 1 118 46 Z"/>
+  <path fill="#074287" fill-opacity="0.20" d="M 74 104 H 146 A 30 30 0 0 1 176 134 V 170 A 30 30 0 0 1 146 200 H 70 C 58 200 46 204 34 208 C 40 198 44 186 44 172 V 134 A 30 30 0 0 1 74 104 Z"/>
+  <path fill="url(#bubPearl)" d="M 74 98 H 146 A 30 30 0 0 1 176 128 V 164 A 30 30 0 0 1 146 194 H 70 C 58 194 46 198 34 202 C 40 192 44 180 44 166 V 128 A 30 30 0 0 1 74 98 Z"/>
+  <path fill="#0077E6" d="M 103.0 122.4 A 6.6 6.6 0 0 0 103.0 135.6 L 113.1 135.6 L 90.3 158.3 A 6.6 6.6 0 0 0 99.7 167.7 L 122.4 144.9 L 122.4 155.0 A 6.6 6.6 0 0 0 135.6 155.0 L 135.6 129.0 A 6.6 6.6 0 0 0 129.0 122.4 Z"/>
+</svg>
