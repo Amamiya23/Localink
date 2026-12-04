@@ -110,11 +110,13 @@ type App struct {
 	modalBlur     bool
 	toast         components.Toast
 	preview       components.Lightbox
+	previewBars   bool
+	barStyle      mygo.BarStyle
 	photos        map[string]storage.Attachment
 	thumbRevision uint64
 	verified      map[string]bool
-	fullImage     *ui.Bitmap
-	fullKey       string
+	fullPhoto     components.PhotoFrame
+	fullKey       photoKey
 	run           func(func())
 	dispatch      func(func())
 }
@@ -238,7 +240,8 @@ func (a *App) onEvents(events []engine.Event) {
 			progress, refresh = true, true
 			a.failed[event.AttID] = event.Err != nil
 		case engine.EventMessages:
-			if a.page == chatScreen && event.PeerID == a.peer {
+			// MarkConversationRead also emits EventMessages, without a message ID.
+			if a.page == chatScreen && event.PeerID == a.peer && event.MsgID != "" {
 				peer := a.peer
 				a.work("更新未读消息", func() error { return a.engine.MarkConversationRead(a.ctx, "peer_"+peer) })
 			}

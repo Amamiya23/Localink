@@ -17,6 +17,8 @@ var (
 	More         = lineIcon(`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`)
 	Close        = lineIcon(`<path d="m6 6 12 12M18 6 6 18"/>`)
 	ChevronDown  = lineIcon(`<path d="m6 9 6 6 6-6"/>`)
+	ChevronLeft  = lineIcon(`<path d="m15 6-6 6 6 6"/>`)
+	ChevronRight = lineIcon(`<path d="m9 6 6 6-6 6"/>`)
 	Laptop       = lineIcon(`<rect x="4" y="4" width="16" height="12" rx="2"/><path d="m4 16-2 4h20l-2-4"/>`)
 	Monitor      = lineIcon(`<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/>`)
 	Phone        = lineIcon(`<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>`)

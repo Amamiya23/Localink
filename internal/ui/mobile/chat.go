@@ -77,7 +77,7 @@ func (a *App) timeline(c *ui.Context, p theme.Palette) {
 		if a.feedMore && chat {
 			a.loadMore(c, p, "加载更早的内容")
 		}
-		ui.List(c, &a.list, len(a.feed)).Grow(1).MinHeight(0).FillWidth().Padding(4, 0).TrackScroll(&a.scroll).
+		ui.List(c, &a.list, len(a.feed)).Grow(1).MinHeight(0).FillWidth().Padding(6, 0).TrackScroll(&a.scroll).
 			Label("内容列表").ItemKey(func(i int) any { return a.feed[i].MsgID }).Rows(func(row ui.ListRow) {
 			a.card(row.Context, p, a.feed[row.Index], chat)
 		})
@@ -115,7 +115,37 @@ func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
 		}
 	}
 	width, _ := c.Size()
-	width = min(430, width) - 32 - inset
+	width = max(0, min(430, width-32)-inset)
+	if chat && card.MsgType == storage.MessageMediaGroup && card.TextContent == "" && len(card.files) > 0 {
+		ui.Column(c).FillWidth().Padding(4, 0).AlignItems(align).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(width).Gap(6).AlignItems(align).
+				PopoverMenu(components.Actions(a.messageActions(card)), components.MenuMotion(p)).Children(func() {
+				a.gallery(c, p, card.files, width, local)
+				for _, att := range card.files {
+					if att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
+						ui.Column(c.Key("attachment-"+att.AttID)).FillWidth().Padding(11, 13).Gap(8).
+							Radius(18).Background(bg).AlignItems(ui.Stretch).Children(func() {
+							a.fileCard(c.Key(att.AttID), p, att, true, local, card.delivered)
+						})
+					}
+				}
+				label := clockLabel(card.CreatedAt)
+				if local {
+					state := "待送达"
+					if card.delivered {
+						state = "已送达"
+					}
+					label += " · " + state
+				}
+				theme.Technical(ui.Text(c, label)).FontSize(11).TextColor(p.TextSecondary)
+			})
+		})
+		return
+	}
+	if chat && card.MsgType == storage.MessageText && card.ExtractedOTP == "" && (card.ExtractedURLsJSON == "" || card.ExtractedURLsJSON == "[]" || card.ExtractedURLsJSON == "null") {
+		textWidth, _ := c.MeasureText(0, ui.Span{Text: card.TextContent, Size: 15})
+		width = min(width, max(190, textWidth+26))
+	}
 	ui.Column(c).FillWidth().Padding(4, 0).AlignItems(align).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(width).Padding(11, 13).Gap(8).Radius(18).Background(bg).
 			AlignItems(ui.Stretch).PopoverMenu(components.Actions(a.messageActions(card)), components.MenuMotion(p)).Children(func() {
@@ -143,7 +173,7 @@ func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
 			}
 			a.messageText(c, p, card)
 			if card.MsgType == storage.MessageMediaGroup && len(card.files) != 0 {
-				a.gallery(c, p, card.files)
+				a.gallery(c, p, card.files, max(0, width-26), false)
 			}
 			for _, att := range card.files {
 				if card.MsgType != storage.MessageMediaGroup || att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
@@ -297,64 +327,69 @@ func (a *App) relink(att storage.Attachment) {
 	})
 }
 
-func (a *App) gallery(c *ui.Context, p theme.Palette, files []storage.Attachment) {
+func (a *App) gallery(c *ui.Context, p theme.Palette, files []storage.Attachment, width float32, rightAligned bool) {
 	for _, att := range files {
 		if att.Local.Tier == storage.TierSystemAlbum {
 			components.StateBadge(c, p, components.Ready, "系统相册")
 			break
 		}
 	}
-	columns := min(3, len(files))
-	if len(files) >= 4 {
-		columns = 2
+	justify := ui.Start
+	if rightAligned {
+		justify = ui.End
 	}
-	for first := 0; first < min(4, len(files)); first += columns {
-		ui.Row(c.Key(first)).FillWidth().Height(84).Gap(6).Children(func() {
-			for index := first; index < min(first+columns, min(4, len(files))); index++ {
-				att := files[index]
-				cell := ui.ButtonBase(c.Key(att.AttID)).Grow(1).MinWidth(0).Radius(12).Clip().Background(p.BGHover).
-					AlignItems(ui.Center).Justify(ui.Center).Label(att.FileName).FocusRingColor(p.BlueFocus).
-					OnClick(func() { a.openPreview(files, index) })
-				thumb := a.thumbnail(cell, att.ThumbHash)
-				cell.Children(func() {
-					if thumb != nil {
-						ui.Image(c, thumb).Fill().Fit(ui.Cover)
-					} else {
-						components.Icon(c, components.Picture, 24, p.TextMuted)
-					}
-					if index == 3 && len(files) > 4 {
-						ui.Text(c, fmt.Sprintf("+%d", len(files)-4)).Absolute().Right(5).Bottom(5).Padding(3, 7).
-							Radius(10).TextColor(p.AccentFG).Background(p.Accent)
-					}
+	for index := 0; index < min(4, len(files)); index++ {
+		att := files[index]
+		ui.Row(c.Key("photo-row-" + att.AttID)).FillWidth().Shrink(0).Justify(justify).Children(func() {
+			cell := ui.ButtonBase(c.Key(att.AttID)).Radius(12).Clip().Background(p.BGHover).
+				AlignItems(ui.Center).Justify(ui.Center).Label(att.FileName).FocusRingColor(p.BlueFocus).
+				OnClick(func() { a.openPreview(files, index) })
+			thumb := a.galleryImage(cell, att)
+			imageWidth, imageHeight := components.PhotoSize(att, thumb, width, 240)
+			cell.Size(imageWidth, imageHeight).Shrink(0)
+			if thumb != nil {
+				cell.Draw(func(painter *ui.Painter, r ui.Rect) {
+					painter.Clip(r, 12, func() { painter.Image(thumb, r, ui.Contain) })
 				})
 			}
+			cell.Children(func() {
+				if thumb == nil {
+					components.Icon(c, components.Picture, 24, p.TextMuted)
+				}
+				if index == 3 && len(files) > 4 {
+					ui.Text(c, fmt.Sprintf("+%d", len(files)-4)).Absolute().Right(5).Bottom(5).Padding(3, 7).
+						Radius(10).TextColor(p.AccentFG).Background(p.Accent)
+				}
+			})
 		})
 	}
 }
 
 type thumbState struct {
-	hash     string
-	revision uint64
-	image    *ui.Bitmap
+	key   photoKey
+	image *ui.Bitmap
 }
 
-func (a *App) thumbnail(element ui.Element, hash string) *ui.Bitmap {
-	if hash == "" || a.engine == nil {
-		return nil
-	}
+func (a *App) galleryImage(element ui.Element, att storage.Attachment) *ui.Bitmap {
 	state := ui.Local(element, "thumb", func() thumbState { return thumbState{} })
-	revision := a.thumbRevision
-	if state.hash != hash || state.revision != revision {
-		*state = thumbState{hash: hash, revision: revision}
+	key := a.photoKey(att)
+	if state.key != key {
+		*state = thumbState{key: key}
+		show := func(bitmap *ui.Bitmap) {
+			a.post(func() {
+				if state.key == key {
+					state.image = bitmap
+				}
+			})
+		}
 		a.run(func() {
-			data, err := a.engine.Thumbnail(hash)
-			if err == nil {
-				bmp, _ := ui.DecodeBitmap(data)
-				a.post(func() {
-					if state.hash == hash && state.revision == revision {
-						state.image = bmp
-					}
-				})
+			if bitmap := a.cachedThumbnail(att.ThumbHash); bitmap != nil {
+				show(bitmap)
+			}
+			if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
+				if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, 1280); err == nil {
+					show(ui.NewBitmap(img))
+				}
 			}
 		})
 	}
@@ -368,7 +403,7 @@ func (a *App) openPreview(files []storage.Attachment, index int) {
 		photos = append(photos, components.Photo{ID: att.AttID, Name: att.FileName})
 		a.photos[att.AttID] = att
 	}
-	a.fullKey, a.fullImage = "", nil
+	a.fullKey, a.fullPhoto = photoKey{}, components.PhotoFrame{}
 	a.preview.Open(photos, index)
 }
 
@@ -383,32 +418,64 @@ func (a *App) photo(photo components.Photo) storage.Attachment {
 	return a.photos[photo.ID]
 }
 
+type photoKey struct {
+	id, locator, thumb string
+	state              storage.LocalState
+	thumbnailRevision  uint64
+}
+
+func (a *App) photoKey(att storage.Attachment) photoKey {
+	return photoKey{att.AttID, att.Local.Locator, att.ThumbHash, att.Local.State, a.thumbRevision}
+}
+
+func (a *App) cachedThumbnail(hash string) *ui.Bitmap {
+	if hash == "" || a.engine == nil {
+		return nil
+	}
+	data, err := a.engine.Thumbnail(hash)
+	if err != nil {
+		return nil
+	}
+	bitmap, _ := ui.DecodeBitmap(data)
+	return bitmap
+}
+
+func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
+	key := a.photoKey(att)
+	if a.fullKey != key {
+		a.fullKey, a.fullPhoto = key, components.PhotoFrame{Status: "正在加载图片…"}
+		a.run(func() {
+			frame := components.PhotoFrame{}
+			if att.Local.Locator != "" {
+				if img, err := a.readPreviewPhoto(att); err == nil {
+					frame.Bitmap = ui.NewBitmap(img)
+				}
+			}
+			if frame.Bitmap == nil {
+				frame.Status = "图片预览不可用"
+				if bitmap := a.cachedThumbnail(att.ThumbHash); bitmap != nil {
+					frame = components.PhotoFrame{Bitmap: bitmap, Status: "缩略图"}
+				}
+			}
+			a.post(func() {
+				if a.fullKey == key && a.preview.Active() {
+					a.fullPhoto = frame
+				}
+			})
+		})
+	}
+	frame := a.fullPhoto
+	if _, pulling := a.active[att.AttID]; pulling && att.Local.Locator == "" {
+		frame.Status = "正在拉取原图…"
+	}
+	return frame
+}
+
 func (a *App) drawPreview(c *ui.Context) {
 	a.preview.Draw(c, components.PhotoActions{
-		Image: func(photo components.Photo) *ui.Bitmap {
-			att := a.photo(photo)
-			key := att.AttID + ":" + att.Local.Locator + ":" + att.ThumbHash
-			if a.fullKey != key {
-				a.fullKey, a.fullImage = key, nil
-				a.run(func() {
-					var bmp *ui.Bitmap
-					if img, err := a.readPhoto(att); err == nil {
-						bmp = ui.NewBitmap(img)
-					} else if att.ThumbHash != "" && a.engine != nil {
-						if data, err := a.engine.Thumbnail(att.ThumbHash); err == nil {
-							bmp, _ = ui.DecodeBitmap(data)
-						}
-					}
-					if bmp != nil {
-						a.post(func() {
-							if a.fullKey == key && a.preview.Active() {
-								a.fullImage = bmp
-							}
-						})
-					}
-				})
-			}
-			return a.fullImage
+		Compact: true,
+		Image: func(photo components.Photo) components.PhotoFrame {
+			return a.previewFrame(a.photo(photo))
 		},
 		CanLoad: func(photo components.Photo) bool {
 			att := a.photo(photo)
@@ -416,10 +483,16 @@ func (a *App) drawPreview(c *ui.Context) {
 			return !active && (att.Local.State == storage.RemoteOnly || att.Local.State == storage.SourceModified && att.Local.Locator == "")
 		},
 		Load: func(photo components.Photo) { a.pull(a.photo(photo)) },
+		CanCopy: func(photo components.Photo) bool {
+			return a.photo(photo).Local.Locator != ""
+		},
 		Copy: func(photo components.Photo) {
 			att := a.photo(photo)
 			a.work("复制图片", func() error {
 				img, err := a.readPhoto(att)
+				if err != nil {
+					img, err = a.readPreviewPhoto(att)
+				}
 				if err != nil {
 					return err
 				}
@@ -431,6 +504,13 @@ func (a *App) drawPreview(c *ui.Context) {
 			})
 		},
 	})
+}
+
+func (a *App) readPreviewPhoto(att storage.Attachment) (image.Image, error) {
+	if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
+		return bridge.DecodeImagePreview(a.ctx, att.Local.Locator, 4096)
+	}
+	return a.readPhoto(att)
 }
 
 func (a *App) readPhoto(att storage.Attachment) (image.Image, error) {

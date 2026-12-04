@@ -1,15 +1,22 @@
 package mobile
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/HugoSmits86/nativewebp"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/engine"
 	"localink/internal/core/identity"
@@ -18,7 +25,7 @@ import (
 	"localink/internal/core/storage"
 )
 
-func mobileTestApp(t *testing.T) *App {
+func mobileTestApp(t *testing.T, dataDir string) *App {
 	t.Helper()
 	socket, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -26,7 +33,7 @@ func mobileTestApp(t *testing.T) *App {
 	}
 	port := socket.Addr().(*net.TCPAddr).Port
 	_ = socket.Close()
-	e := engine.New(engine.Options{UserDataDir: t.TempDir(), IdentityStore: &identity.MemorySecretStore{},
+	e := engine.New(engine.Options{UserDataDir: dataDir, IdentityStore: &identity.MemorySecretStore{},
 		ListenAddress: "127.0.0.1", CandidateIPs: []netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		DeviceType: "mobile", PreferredPort: port, DisableDiscovery: true})
 	if err := e.Start(t.Context()); err != nil {
@@ -57,7 +64,7 @@ func visible(t *testing.T, v *ui.Tester, name string) ui.Rect {
 }
 
 func TestMobileNavigationSheetsAndIdle(t *testing.T) {
-	a := mobileTestApp(t)
+	a := mobileTestApp(t, t.TempDir())
 	frames := 0
 	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c) }, 390, 844)
 	visible(t, v, "底部分体 Dock")
@@ -143,8 +150,106 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 	}
 }
 
+func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
+	dir := t.TempDir()
+	cache, err := storage.OpenThumbCache(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbColor := color.RGBA{R: 32, G: 150, B: 220, A: 255}
+	thumb := image.NewRGBA(image.Rect(0, 0, 80, 320))
+	draw.Draw(thumb, thumb.Bounds(), image.NewUniform(thumbColor), image.Point{}, draw.Src)
+	var encoded bytes.Buffer
+	if err := nativewebp.Encode(&encoded, thumb, nil); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 64)
+	if err := cache.Put(hash, encoded.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	original := image.NewRGBA(image.Rect(0, 0, 900, 1200))
+	encoded.Reset()
+	if err := png.Encode(&encoded, original); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(path, encoded.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := mobileTestApp(t, dir)
+	a.page, a.peer = chatScreen, "work"
+	a.feed = []feedCard{
+		{Message: storage.Message{MsgID: "image", MsgType: storage.MessageMediaGroup, OriginDeviceID: "work"},
+			files: []storage.Attachment{{AttID: "photo", FileName: "photo.png", ThumbHash: hash,
+				Local: storage.AttachmentLocal{State: storage.RemoteOnly}}}},
+		{Message: storage.Message{MsgID: "text", MsgType: storage.MessageText, TextContent: "下一条消息", OriginDeviceID: "work"}},
+	}
+	v := ui.NewTester(a.view, 360, 740)
+	v.SetInsets(36, 12, 24, 10)
+	tile := visible(t, v, "photo.png")
+	next := visible(t, v, "下一条消息")
+	if tile.Y+tile.H > next.Y || tile.H <= 0 || tile.H > 240.1 {
+		t.Fatalf("image tile and next message overlap or have unexpected heights: %+v, %+v", tile, next)
+	}
+	screen := v.Image()
+	x := int(tile.X + tile.W/2)
+	if screen.RGBAAt(x, int(tile.Y+tile.H/2)) != thumbColor ||
+		screen.RGBAAt(x, int(tile.Y+tile.H+1)) == thumbColor {
+		t.Fatal("thumbnail pixels escaped the measured tile")
+	}
+	if back := visible(t, v, "返回"); back.Y < 36 || back.Y >= 60 {
+		t.Fatalf("chat applied the top inset more than once: %+v", back)
+	}
+	if screen.RGBAAt(2, 2) != screen.RGBAAt(2, 90) {
+		t.Fatal("window background changed color across the status bar")
+	}
+
+	click(t, v, "photo.png")
+	v.Advance(250 * time.Millisecond)
+	closeButton := visible(t, v, "关闭")
+	load := visible(t, v, "拉取原图")
+	if closeButton.Y < 36 || closeButton.X+closeButton.W > 348 || load.Y+load.H > 716 {
+		t.Fatalf("preview actions overlap system insets: %+v, %+v", closeButton, load)
+	}
+	visible(t, v, "缩略图")
+	a.feed[0].files[0].Local = storage.AttachmentLocal{State: storage.Ready, Locator: path}
+	v.Frame()
+	if v.HasText("缩略图") || a.fullPhoto.Bitmap == nil {
+		t.Fatal("preview did not replace the thumbnail with the available original")
+	}
+	if width, height := ui.ImageSize(a.fullPhoto.Bitmap); width != 900 || height != 1200 {
+		t.Fatalf("preview retained thumbnail resolution: %v × %v", width, height)
+	}
+	v.Key(0, ui.KeyBack)
+	if a.preview.Active() {
+		t.Fatal("Android Back did not close the preview")
+	}
+}
+
+func TestMobileChatDoesNotMarkReadEventsAgain(t *testing.T) {
+	a := mobileTestApp(t, t.TempDir())
+	a.page, a.peer = chatScreen, "work"
+	events, unsubscribe := a.engine.Subscribe()
+	defer unsubscribe()
+
+	if err := a.engine.MarkConversationRead(t.Context(), "peer_work"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case read := <-events:
+		a.onEvents([]engine.Event{read})
+	default:
+		t.Fatal("marking a conversation read did not emit an event")
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("processing a read event emitted another event: %+v", event)
+	default:
+	}
+}
+
 func TestMobileStorageSegmentsAndThreshold(t *testing.T) {
-	a := mobileTestApp(t)
+	a := mobileTestApp(t, t.TempDir())
 	a.stats = engine.StorageStats{DownloadedBytes: 120 << 20, ThumbnailBytes: 30 << 20, StagingBytes: 50 << 20}
 	a.navigate(settingsScreen)
 	v := ui.NewTester(a.view, 390, 844)

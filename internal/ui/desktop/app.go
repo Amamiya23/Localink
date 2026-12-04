@@ -67,7 +67,7 @@ type App struct {
 	modalBlur        bool
 	preview          components.Lightbox
 	previewFiles     []storage.Attachment
-	previewImage     *ui.Bitmap
+	previewPhoto     components.PhotoFrame
 	previewKey       string
 	toast            components.Toast
 	clipboardWrite   func(transfer.Data) error

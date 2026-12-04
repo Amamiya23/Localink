@@ -34,7 +34,8 @@ func TestMobileConfigMatchesMyGoV0111(t *testing.T) {
 	}
 	config := filepath.Join(module.Dir, "cmd", "mygo", "config.go")
 	plugins := filepath.Join(module.Dir, "cmd", "mygo", "mobile_plugins.go")
-	schema := readSchema(t, config, plugins)
+	windows := filepath.Join(module.Dir, "cmd", "mygo", "winsign.go")
+	schema := readSchema(t, config, plugins, windows)
 
 	app := readConfig(t, "../mygo.json")
 	schema.check(t, ast.NewIdent("Config"), app, "mygo.json")

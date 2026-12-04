@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "icon": "assets/brand/png/localink-app-icon.png",
   "urlSchemes": ["localink"],
+  "windows": {
+    "installerInclude": "native/windows/installer.nsh"
+  },
   "android": {
     "identifier": "app.localink.desktop",
     "minSdk": 29

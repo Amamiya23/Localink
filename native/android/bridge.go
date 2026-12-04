@@ -4,8 +4,11 @@ package android
 
 import (
 	"context"
+	"image"
+	"image/png"
 	"net"
 	"net/netip"
+	"os"
 
 	"github.com/egoist/mygo"
 	"localink/internal/core/mobilebridge"
@@ -18,10 +21,11 @@ var client = mobilecall.Client{Plugin: mygo.Native("localinkAndroid")}
 type bridge struct{ mobilebridge.Unavailable }
 
 var (
-	_ mobilebridge.Bridge        = bridge{}
-	_ mobilebridge.CameraQR      = bridge{}
-	_ mobilebridge.OpenFile      = bridge{}
-	_ mobilebridge.OpenLocalFile = bridge{}
+	_ mobilebridge.Bridge         = bridge{}
+	_ mobilebridge.CameraQR       = bridge{}
+	_ mobilebridge.OpenFile       = bridge{}
+	_ mobilebridge.OpenLocalFile  = bridge{}
+	_ mobilebridge.ImagePreviewer = bridge{}
 )
 
 func New() mobilebridge.Bridge { return bridge{} }
@@ -116,6 +120,29 @@ func (bridge) OpenFile(ctx context.Context, locator, mime string) error {
 
 func (b bridge) OpenLocalFile(ctx context.Context, path, mime string) error {
 	return b.OpenFile(ctx, path, mime)
+}
+
+func (bridge) DecodeImagePreview(ctx context.Context, locator string, maxSide int) (image.Image, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp("", "localink-preview-*.png")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	// Wait for the native writer before removing the temporary file.
+	err = client.Call(context.WithoutCancel(ctx), "decodeImagePreview", map[string]any{
+		"locator": locator, "output": file.Name(), "maxSide": maxSide,
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return png.Decode(file)
 }
 
 func DeviceName(ctx context.Context) (string, error) {

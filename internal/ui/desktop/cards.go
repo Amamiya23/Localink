@@ -36,6 +36,29 @@ func (a *App) drawCard(c *ui.Context, p theme.Palette, quiet bool, item card, ch
 			})
 			return
 		}
+		if chat && item.MsgType == storage.MessageMediaGroup && item.TextContent == "" && len(item.files) > 0 {
+			align := ui.Start
+			if local {
+				align = ui.End
+			}
+			ui.Column(c).Width(width).MinWidth(0).Gap(6).AlignItems(align).
+				PopoverMenu(components.Actions(a.cardActions(item)), components.MenuMotion(p)).Children(func() {
+				a.gallery(c, p, item, width+28, quiet, highlight, local)
+				label := formatTime(item.CreatedAt)
+				if local {
+					label += " · " + delivery(item)
+				}
+				theme.Technical(ui.Text(c, label)).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
+			})
+			if !local {
+				ui.Spacer(c)
+			}
+			return
+		}
+		if chat && item.MsgType == storage.MessageText && len(item.links) == 0 && item.ExtractedOTP == "" {
+			textWidth, _ := c.MeasureText(0, ui.Span{Text: item.TextContent, Size: theme.BodySize})
+			width = min(width, max(220, textWidth+28))
+		}
 		actions := a.cardActions(item)
 		border, gap, vertical := p.Divider, float32(9), float32(11)
 		if chat {
@@ -90,7 +113,7 @@ func (a *App) drawCard(c *ui.Context, p theme.Palette, quiet bool, item card, ch
 				ui.Row(c).Children(func() { components.OTPCapsule(c, p, item.ExtractedOTP, quiet, a.copyText) })
 			}
 			if item.MsgType == storage.MessageMediaGroup && len(item.files) > 0 {
-				a.gallery(c, p, item, width, quiet, highlight)
+				a.gallery(c, p, item, width, quiet, highlight, false)
 			} else {
 				for _, att := range item.files {
 					a.fileCard(c.Key(att.AttID), p, quiet, item, att, chat, local, bg, highlight)
@@ -98,7 +121,7 @@ func (a *App) drawCard(c *ui.Context, p theme.Palette, quiet bool, item card, ch
 			}
 			if chat && local {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					theme.Technical(ui.Text(c, formatTime(item.CreatedAt))).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
+					theme.Technical(ui.Text(c, formatTime(item.CreatedAt))).SingleLine().Shrink(0).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
 					ui.Text(c, "· "+delivery(item)).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
 					ui.Spacer(c)
 					components.IconButton(c, p, components.More, 26, "内容操作", false, quiet, nil).
@@ -158,7 +181,7 @@ func (a *App) cardHeader(c *ui.Context, p theme.Palette, quiet bool, item card, 
 					FontSize(theme.MetadataSize).FontWeight(500).TextColor(p.TextSecondary)
 			}
 		}
-		theme.Technical(ui.Text(c, formatTime(item.CreatedAt))).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
+		theme.Technical(ui.Text(c, formatTime(item.CreatedAt))).SingleLine().Shrink(0).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
 		ui.Spacer(c)
 		if a.search.query != "" {
 			components.Button(c, p, "查看会话", false, quiet, func() { a.navigate(peerID(item.Message), item.MsgID) }).Height(26)

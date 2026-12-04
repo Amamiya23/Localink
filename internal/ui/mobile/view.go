@@ -3,6 +3,7 @@ package mobile
 import (
 	"fmt"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/storage"
 	"localink/internal/ui/components"
@@ -15,10 +16,24 @@ func (a *App) palette(c *ui.Context) theme.Palette {
 
 func (a *App) view(c *ui.Context) {
 	p := a.palette(c)
-	c.SetTheme(p.Widgets())
-	top, right, bottom, left := c.SafeArea()
-	root := ui.Column(c).Fill().AlignItems(ui.Stretch).Padding(top+10, right+16, bottom+12, left+16).Background(p.BGSidebar)
+	widgets := *p.Widgets()
+	widgets.Background = p.BGSidebar
+	c.SetTheme(&widgets)
+	// MyGo insets the content root and paints its theme behind the system bars.
+	_, _, bottom, _ := c.SafeArea()
+	if a.window != nil {
+		style := mygo.BarStyleDark
+		if widgets.Dark || a.preview.Active() || a.previewBars {
+			style = mygo.BarStyleLight
+		}
+		if style != a.barStyle {
+			a.barStyle = style
+			mygo.SystemBars.SetStyle(style)
+		}
+	}
+	root := ui.Column(c).Fill().AlignItems(ui.Stretch).Padding(6, 16, 8)
 	a.modalBlur = components.ModalBackdrop(c, root, p, a.quick || a.picker || a.modal != nil || a.pairPending != nil || a.preview.Active())
+	a.previewBars = (a.preview.Active() || a.previewBars) && a.modalBlur
 	root.Children(func() {
 		cc := c.Key(a.page)
 		switch a.page {
@@ -62,6 +77,8 @@ func (a *App) view(c *ui.Context) {
 	}
 	if a.preview.Active() {
 		a.drawPreview(c.Key("preview"))
+	} else {
+		a.fullKey, a.fullPhoto, a.photos = photoKey{}, components.PhotoFrame{}, nil
 	}
 	if a.pairPending != nil {
 		a.incomingPair(c.Key(a.pairPending.RequestID), p)

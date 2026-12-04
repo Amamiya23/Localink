@@ -4,6 +4,7 @@ package mobilebridge
 import (
 	"context"
 	"errors"
+	"image"
 	"io"
 	"strings"
 )
@@ -65,6 +66,11 @@ type OpenFile interface {
 // OpenLocalFile hands an application-owned filesystem path to the native viewer.
 type OpenLocalFile interface {
 	OpenLocalFile(ctx context.Context, path, mime string) error
+}
+
+// ImagePreviewer decodes the original at a display-sized resolution using the platform codecs.
+type ImagePreviewer interface {
+	DecodeImagePreview(ctx context.Context, locator string, maxSide int) (image.Image, error)
 }
 
 func IsNativeLocator(locator string) bool {

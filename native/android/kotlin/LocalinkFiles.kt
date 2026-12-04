@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
@@ -20,8 +21,11 @@ import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
+import kotlin.math.roundToInt
 
 internal object LocalinkFiles {
     const val MAX_CHUNK = 4 * 1024 * 1024
@@ -31,6 +35,32 @@ internal object LocalinkFiles {
 
     fun contentUri(locator: String): Uri = Uri.parse(locator).also {
         require(it.scheme == ContentResolver.SCHEME_CONTENT) { "无效的内容 URI" }
+    }
+
+    fun decodeImagePreview(resolver: ContentResolver, locator: String, output: File, maxSide: Int) {
+        val uri = Uri.parse(locator)
+        val source = if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            ImageDecoder.createSource(resolver, uri)
+        } else {
+            ImageDecoder.createSource(File(locator))
+        }
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+            val size = info.size
+            val scale = minOf(1.0, maxSide.toDouble() / maxOf(size.width, size.height))
+            if (scale < 1) {
+                decoder.setTargetSize(maxOf(1, (size.width * scale).roundToInt()),
+                    maxOf(1, (size.height * scale).roundToInt()))
+            }
+        }
+        try {
+            output.outputStream().use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw IOException("无法编码图片预览")
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     fun pick(media: Boolean, reply: PluginReply) {

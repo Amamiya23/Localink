@@ -21,6 +21,7 @@ import java.util.concurrent.Executors
 
 class LocalinkAndroidPlugin : MyGoPlugin {
     private val worker = Executors.newSingleThreadExecutor()
+    private val previews = Executors.newSingleThreadExecutor()
     private val media by lazy { LocalinkMediaStore(PluginHost.context.contentResolver) }
     private var multicast: WifiManager.MulticastLock? = null
 
@@ -70,6 +71,15 @@ class LocalinkAndroidPlugin : MyGoPlugin {
                 reply.success(name.orEmpty())
             }
             "networkInterfaces" -> reply.success(networkInterfaces())
+            "decodeImagePreview" -> previews.execute {
+                try {
+                    LocalinkFiles.decodeImagePreview(resolver, args.getString("locator"),
+                        File(args.getString("output")), args.getInt("maxSide"))
+                    reply.success(null)
+                } catch (e: Exception) {
+                    reply.failure(PluginFailure("ImagePreview", e.localizedMessage ?: "无法预览图片"))
+                }
+            }
             "openFile" -> {
                 val locator = args.getString("locator")
                 val uri = if (Uri.parse(locator).scheme == ContentResolver.SCHEME_CONTENT) {

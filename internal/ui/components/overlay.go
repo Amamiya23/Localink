@@ -110,8 +110,7 @@ func DiagnosticModal(c *ui.Context, p theme.Palette, kind Diagnostic, close, ret
 }
 
 type Photo struct {
-	ID, Name      string
-	Width, Height int
+	ID, Name string
 }
 
 type Lightbox struct {
@@ -129,9 +128,15 @@ func (l *Lightbox) Active() bool   { return len(l.Photos) > 0 }
 func (l *Lightbox) Current() Photo { return l.Photos[l.Index] }
 
 type PhotoActions struct {
-	Image              func(Photo) *ui.Bitmap
+	Image              func(Photo) PhotoFrame
 	Copy, Reveal, Load func(Photo)
-	CanLoad            func(Photo) bool
+	CanCopy, CanLoad   func(Photo) bool
+	Compact            bool
+}
+
+type PhotoFrame struct {
+	Bitmap *ui.Bitmap
+	Status string
 }
 
 func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
@@ -141,9 +146,15 @@ func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
 	p := theme.Resolve(theme.Dark, true)
 	w, h := c.Size()
 	title := c.TitleBar()
+	top, right, bottom, left := c.SafeArea()
+	margin := float32(24)
+	if actions.Compact {
+		margin = 12
+	}
+	const headerHeight, footerHeight, statusHeight = 52, 54, 44
 	ui.Overlay(c, func() {
 		layer := ui.Column(c.Key("lightbox")).Absolute().Left(0).Top(0).Fill().Background(p.PreviewScrim).Modal().Label("图片预览").
-			Transition(dialogTransition).
+			Transition(dialogTransition).Padding(top, right+margin, bottom, left+margin).
 			AlignItems(ui.Stretch).HandleInput(func(ev ui.InputEvent) bool {
 			switch ev.Kind {
 			case ui.InputScroll:
@@ -160,6 +171,7 @@ func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
 			return true
 		})
 		escape := layer.OverlayShortcut(0, ui.KeyEscape)
+		back := layer.OverlayShortcut(0, ui.KeyBack)
 		step := func(delta int) {
 			n := len(l.Photos)
 			l.Index = (l.Index + delta + n) % n
@@ -172,19 +184,29 @@ func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
 			step(1)
 		}
 		photo := l.Current()
-		bitmap := actions.Image(photo)
-		iw, ih := max(1, photo.Width), max(1, photo.Height)
-		if bitmap != nil && (photo.Width == 0 || photo.Height == 0) {
-			bw, bh := ui.ImageSize(bitmap)
-			iw, ih = int(bw), int(bh)
+		frame := actions.Image(photo)
+		canLoad := actions.Load != nil && (actions.CanLoad == nil || actions.CanLoad(photo))
+		copyDisabled := actions.CanCopy != nil && !actions.CanCopy(photo)
+		showStatus := canLoad || frame.Bitmap != nil && frame.Status != ""
+		stageWidth := max(0, w-left-right-2*margin)
+		stageHeight := max(0, h-top-bottom-headerHeight-footerHeight)
+		if showStatus {
+			stageHeight = max(0, stageHeight-statusHeight)
 		}
-		fit := max(0, min((w-84)/float32(iw), (h-138)/float32(ih)))
 		layer.Children(func() {
-			ui.Row(c).Height(52).Shrink(0).Padding(0, title.Right+16, 0, title.Left+16).
+			ui.Row(c).Height(headerHeight).Shrink(0).Padding(0, title.Right, 0, title.Left).
 				Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, photo.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TextColor(p.TextPrimary)
+				ui.Text(c, photo.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(14).
+					TextColor(p.TextPrimary)
+				if actions.Compact {
+					if actions.Copy != nil {
+						IconButton(c, p, Copy, 44, "复制图片", true, copyDisabled, func() { actions.Copy(photo) })
+					}
+					IconButton(c, p, Close, 44, "关闭", true, false, l.Close)
+					return
+				}
 				if actions.Copy != nil {
-					Button(c, p, "复制图片", false, false, func() { actions.Copy(photo) })
+					Button(c, p, "复制图片", false, copyDisabled, func() { actions.Copy(photo) })
 				}
 				if actions.Reveal != nil {
 					Button(c, p, "在文件夹中显示", false, false, func() { actions.Reveal(photo) })
@@ -193,28 +215,43 @@ func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
 			})
 			ui.Column(c).Grow(1).MinHeight(0).Clip().AlignItems(ui.Center).Justify(ui.Center).
 				OnClick(l.Close).Children(func() {
-				if bitmap != nil {
-					ui.Image(c.Key(photo.ID), bitmap).Size(float32(iw)*fit, float32(ih)*fit).
-						Fit(ui.Contain).Scale(l.Zoom, l.Zoom).OnClick(func() {})
+				if frame.Bitmap != nil {
+					iw, ih := ui.ImageSize(frame.Bitmap)
+					fit := min(stageWidth/iw, stageHeight/ih) * l.Zoom
+					dw, dh := iw*fit, ih*fit
+					// Lay out at the actual zoomed size so the renderer samples
+					// the source at that resolution.
+					ui.Image(c.Key(photo.ID), frame.Bitmap).Absolute().Left((stageWidth-dw)/2).
+						Top((stageHeight-dh)/2).Size(dw, dh).Fit(ui.Contain).OnClick(func() {})
 				} else {
-					ui.Text(c, "图片预览不可用").TextColor(p.TextSecondary)
+					ui.Text(c, frame.Status).TextColor(p.TextSecondary).OnClick(func() {})
 				}
 			})
-			ui.Row(c).Height(54).Shrink(0).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			if showStatus {
+				ui.Row(c).Height(statusHeight).Shrink(0).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					if frame.Bitmap != nil {
+						ui.Text(c, frame.Status).FontSize(12).TextColor(p.TextSecondary)
+					}
+					if canLoad {
+						Button(c, p, "拉取原图", false, false, func() { actions.Load(photo) }).Height(40)
+					}
+				})
+			}
+			ui.Row(c).Height(footerHeight).Shrink(0).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				if len(l.Photos) > 1 {
-					Button(c, p, "上一张", false, false, func() { step(-1) })
+					IconButton(c, p, ChevronLeft, 44, "上一张", true, false, func() { step(-1) })
 				}
-				theme.Technical(ui.Text(c, fmt.Sprintf("%d / %d  ·  %.0f%%", l.Index+1, len(l.Photos), 100*l.Zoom))).
-					TextColor(p.TextSecondary)
+				indicator := fmt.Sprintf("%.0f%%", 100*l.Zoom)
 				if len(l.Photos) > 1 {
-					Button(c, p, "下一张", false, false, func() { step(1) })
+					indicator = fmt.Sprintf("%d / %d  ·  %s", l.Index+1, len(l.Photos), indicator)
 				}
-				if actions.Load != nil && (actions.CanLoad == nil || actions.CanLoad(photo)) {
-					Button(c, p, "拉取原图", false, false, func() { actions.Load(photo) })
+				theme.Technical(ui.Text(c, indicator)).FontSize(12).TextColor(p.TextSecondary)
+				if len(l.Photos) > 1 {
+					IconButton(c, p, ChevronRight, 44, "下一张", true, false, func() { step(1) })
 				}
 			})
 		})
-		if escape {
+		if escape || back {
 			l.Close()
 			c.Invalidate()
 		}

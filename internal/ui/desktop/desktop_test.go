@@ -101,6 +101,24 @@ func mustVisible(t *testing.T, v *ui.Tester, label string) ui.Rect {
 	return r
 }
 
+func TestShortChatMessageKeepsHeaderOnOneLine(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.navigate(peer, "")
+	createdAt := time.Now().AddDate(0, 0, -7).UnixMilli()
+	a.feed().cards = []card{{Message: storage.Message{
+		MsgID: "short", OriginDeviceID: peer, MsgType: storage.MessageText,
+		TextContent: "hihihi", CreatedAt: createdAt,
+	}}}
+	v := ui.NewTester(a.view, 960, 700)
+	timestamp := mustVisible(t, v, formatTime(createdAt))
+	copyButton := mustVisible(t, v, "复制全文")
+	moreButton := mustVisible(t, v, "内容操作")
+	if timestamp.H > 22 || timestamp.X+timestamp.W > copyButton.X || copyButton.X+copyButton.W > moreButton.X {
+		t.Fatalf("message header is cramped: time=%+v copy=%+v menu=%+v", timestamp, copyButton, moreButton)
+	}
+}
+
 func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
 	a := testApp(t, testEngine(t, "首次启动"))
 	frames := 0
@@ -355,7 +373,10 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	f.cards = []card{{Message: storage.Message{MsgID: "gallery", OriginDeviceID: peer, MsgType: storage.MessageMediaGroup}, files: photos}}
 	v.Frame()
 	has(t, v, "+1")
-	click(t, v, "预览 4.png")
+	click(t, v, "预览 1.png")
+	v.Key(0, ui.KeyRight)
+	v.Key(0, ui.KeyRight)
+	v.Key(0, ui.KeyRight)
 	v.Key(0, ui.KeyRight)
 	if !a.preview.Active() || a.preview.Current().Name != "5.png" {
 		t.Fatal("folded image could not be reached")
@@ -375,6 +396,37 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	v.Advance(220 * time.Millisecond)
 	if a.modalBlur {
 		t.Fatal("closed lightbox left the desktop blurred")
+	}
+}
+
+func TestDesktopGalleryLoadsLocalImageAtDisplayResolution(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	a.run = func(fn func()) { fn() }
+	a.post = func(fn func()) { fn() }
+	path := filepath.Join(t.TempDir(), "original.png")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1600, 800))); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	att := storage.Attachment{AttID: "local", Local: storage.AttachmentLocal{State: storage.Ready, Locator: path}}
+	var bitmap *ui.Bitmap
+	v := ui.NewTester(func(c *ui.Context) {
+		button := ui.ButtonBase(c)
+		bitmap = a.galleryImage(button, att)
+	}, 400, 300)
+	v.Frame()
+	if bitmap == nil {
+		t.Fatal("local image was not loaded")
+	}
+	if w, h := ui.ImageSize(bitmap); w != 1280 || h != 640 {
+		t.Fatalf("gallery image dimensions = %v × %v", w, h)
 	}
 }
 
