@@ -150,6 +150,20 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 	}
 }
 
+func TestSystemBackReturnsFromChat(t *testing.T) {
+	for _, origin := range []screen{devicesScreen, allScreen} {
+		a := New(nil)
+		a.page = origin
+		a.openChat("work", "")
+		v := ui.NewTester(a.view, 390, 844)
+		v.Key(0, ui.KeyBack)
+		if a.page != origin {
+			t.Errorf("chat opened from page %d returned to %d", origin, a.page)
+		}
+		a.Close()
+	}
+}
+
 func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
 	dir := t.TempDir()
 	cache, err := storage.OpenThumbCache(dir, 1<<20)

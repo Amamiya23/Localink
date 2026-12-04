@@ -15,6 +15,11 @@ func (a *App) palette(c *ui.Context) theme.Palette {
 }
 
 func (a *App) view(c *ui.Context) {
+	if a.page == chatScreen && !a.searchOpen && !a.quick && !a.picker && a.modal == nil && a.pairPending == nil && !a.preview.Active() {
+		if c.Shortcut(0, ui.KeyBack) {
+			a.navigate(a.returnTab)
+		}
+	}
 	p := a.palette(c)
 	widgets := *p.Widgets()
 	widgets.Background = p.BGSidebar
