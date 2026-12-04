@@ -67,6 +67,28 @@ func TestDNSServiceRecordsAndMergedCache(t *testing.T) {
 	}
 }
 
+func TestDiscoveryKeepsAddressesWithTheirAdvertisedPort(t *testing.T) {
+	self, remote := testAd("b"), testAd("a")
+	d := &Discovery{config: Config{Advertisement: self}, entries: make(map[string]entry)}
+	mdns := remote
+	mdns.DeviceID = remote.DeviceID[:16]
+	expires := time.Now().Add(time.Minute)
+	d.store(mdns, expires, true)
+
+	remote.Port++
+	remote.CandidateIPs = []string{"192.168.5.20"}
+	d.store(remote, expires, false)
+	if got := d.NearbyPeers()[0]; got.Port != remote.Port || len(got.CandidateIPs) != 1 || got.CandidateIPs[0] != remote.CandidateIPs[0] {
+		t.Fatalf("new UDP endpoint was mixed with stale mDNS records: %+v", got)
+	}
+
+	mdns.Port = remote.Port + 1
+	d.store(mdns, expires, true)
+	if got := d.NearbyPeers()[0]; got.Port != mdns.Port || len(got.CandidateIPs) != 2 || got.CandidateIPs[0] != mdns.CandidateIPs[0] {
+		t.Fatalf("new mDNS endpoint was mixed with stale UDP records: %+v", got)
+	}
+}
+
 func TestDiscoveryOnMulticastInterface(t *testing.T) {
 	candidates, err := platform.CandidateIPs(true)
 	if err != nil {
@@ -97,22 +119,23 @@ func TestDiscoveryOnMulticastInterface(t *testing.T) {
 	if d.mdns == nil || d.udp == nil || remote.mdns == nil || remote.udp == nil {
 		t.Fatal("both discovery channels must be available")
 	}
-	waitForID := func(id string) {
+	waitForPort := func(port int) {
 		t.Helper()
 		until := time.Now().Add(2 * time.Second)
 		for time.Now().Before(until) {
 			for _, peer := range d.NearbyPeers() {
-				if peer.DeviceID == id && peer.Port == b.Port {
+				if peer.DeviceID == b.DeviceID && peer.Port == port {
 					return
 				}
 			}
 			time.Sleep(15 * time.Millisecond)
 		}
-		t.Fatalf("peer %s not seen on %s: %+v", id, nic.InterfaceName, d.NearbyPeers())
+		t.Fatalf("peer port %d not announced on %s: %+v", port, nic.InterfaceName, d.NearbyPeers())
 	}
-	waitForID(b.DeviceID[:16])
-	d.Probe()
-	waitForID(b.DeviceID)
+	waitForPort(b.Port)
+	b.Port++
+	remote.Update(Config{Advertisement: b, Interfaces: []platform.CandidateIP{nic}})
+	waitForPort(b.Port)
 }
 
 func TestProbeReceiveStealthAndSelfFiltering(t *testing.T) {

@@ -88,6 +88,27 @@ func (d *DB) AcknowledgeMessage(ctx context.Context, peerID, msgID string, origi
 		AND EXISTS (SELECT 1 FROM messages WHERE msg_id = ? AND origin_seq = ?)`, at, peerID, msgID, msgID, originSeq)
 }
 
+// ResequenceQueuedMessage moves only the rejected version of a still-pending message.
+func (d *DB) ResequenceQueuedMessage(ctx context.Context, peerID, originID, msgID string, rejectedSeq, receivedThrough, at int64) error {
+	_, err := d.conn.Transaction(ctx, []sqlite.Statement{{
+		SQL: `UPDATE messages SET origin_seq = MAX(?, COALESCE((
+				SELECT max_seq FROM sync_watermarks WHERE conv_id = messages.conv_id AND origin_device_id = messages.origin_device_id
+			), 0)) + 1
+			WHERE msg_id = ? AND conv_id = ? AND origin_device_id = ? AND origin_seq = ?
+			AND EXISTS (SELECT 1 FROM delivery_outbox WHERE msg_id = messages.msg_id AND target_device_id = ? AND delivery_status = 'queued')`,
+		Args: []any{receivedThrough, msgID, "peer_" + peerID, originID, rejectedSeq, peerID},
+	}, {
+		SQL: `INSERT INTO sync_watermarks (conv_id, origin_device_id, max_seq, updated_at)
+			SELECT conv_id, origin_device_id, origin_seq, ? FROM messages WHERE msg_id = ? AND changes() = 1` + watermarkConflict,
+		Args: []any{at, msgID},
+	}, {
+		SQL: `UPDATE delivery_outbox SET retry_count = 0, next_retry_at = NULL, updated_at = MAX(updated_at, ?)
+			WHERE msg_id = ? AND target_device_id = ? AND changes() = 1`,
+		Args: []any{at, msgID, peerID},
+	}})
+	return err
+}
+
 // AcknowledgeAttachment records each verified receipt once and advances the
 // outbox only when all attachments have a receipt from this target.
 func (d *DB) AcknowledgeAttachment(ctx context.Context, peerID, msgID, attID, digest string, at int64) (bool, error) {

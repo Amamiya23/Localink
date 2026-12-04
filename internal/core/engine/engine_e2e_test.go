@@ -257,6 +257,78 @@ func TestEngineEndToEnd(t *testing.T) {
 	awaitDelivery(t, ctx, b, aID.DeviceID, final.MsgID, storage.DeliveryPayloadAcked)
 }
 
+func TestRestoredPhoneOutboxRecoversReusedSequences(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	desktop := testEngine(t, ctx, "Desktop")
+	phone := New(Options{UserDataDir: t.TempDir(), IdentityStore: &identity.MemorySecretStore{},
+		ListenAddress: "127.0.0.1", DeviceType: "mobile", DisableDiscovery: true, OutboxInterval: 25 * time.Millisecond})
+	if err := phone.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = phone.Close() })
+	desktopID, _ := desktop.Identity()
+	phoneID, _ := phone.Identity()
+	conv := "peer_" + phoneID.DeviceID
+	pair := func() {
+		t.Helper()
+		qr, err := desktop.StartPairingSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := phone.PairByQR(ctx, qr.QRURI); err != nil {
+			t.Fatal(err)
+		}
+		desktop.ClosePairingSession()
+	}
+	send := func(body string) storage.Message {
+		t.Helper()
+		msg, err := phone.SendText(ctx, desktopID.DeviceID, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	pair()
+	for _, body := range []string{"old one", "old two", "old three"} {
+		msg := send(body)
+		awaitDelivery(t, ctx, phone, desktopID.DeviceID, msg.MsgID, storage.DeliveryPayloadAcked)
+	}
+
+	// Restoring the phone database can lose conversation history while keeping its identity.
+	if err := phone.Close(); err != nil {
+		t.Fatal(err)
+	}
+	phone.opts.UserDataDir = t.TempDir()
+	if err := phone.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pair()
+	first, second := send("new one"), send("new two")
+	awaitDelivery(t, ctx, phone, desktopID.DeviceID, first.MsgID, storage.DeliveryPayloadAcked)
+	awaitDelivery(t, ctx, phone, desktopID.DeviceID, second.MsgID, storage.DeliveryPayloadAcked)
+	messages, err := desktop.ListMessages(ctx, conv, "", 10)
+	if err != nil || len(messages) != 5 || messages[0].MsgID != second.MsgID ||
+		messages[1].MsgID != first.MsgID || messages[1].OriginSeq <= 3 || messages[0].OriginSeq <= 3 ||
+		messages[2].TextContent != "old three" {
+		t.Fatalf("desktop did not preserve old and new messages: %+v, %v", messages, err)
+	}
+
+	// A fresh receiver must be able to synchronize the sender's remaining history.
+	if err := desktop.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop.opts.UserDataDir = t.TempDir()
+	if err := desktop.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pair()
+	await(t, ctx, "new messages synchronized across the reserved sequences", func() bool {
+		messages, err := desktop.ListMessages(ctx, conv, "", 10)
+		return err == nil && len(messages) == 2 && messages[0].MsgID == second.MsgID && messages[1].MsgID == first.MsgID
+	})
+}
+
 func testEngine(t *testing.T, ctx context.Context, name string) *Engine {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")

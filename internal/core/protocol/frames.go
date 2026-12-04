@@ -15,6 +15,7 @@ const (
 	PONG         = "PONG"
 	MSGPUSH      = "MSG_PUSH"
 	MSGACK       = "MSG_ACK"
+	MSGCONFLICT  = "MSG_SEQ_CONFLICT"
 	SYNCREQ      = "SYNC_REQ"
 	SYNCRESP     = "SYNC_RESP"
 	BLOBDIGEST   = "BLOB_DIGEST"
@@ -86,6 +87,11 @@ type Attachment struct {
 type MessageAck struct {
 	MsgID     string `json:"msg_id"`
 	OriginSeq int64  `json:"origin_seq"`
+}
+
+type MessageSequenceConflict struct {
+	MessageAck
+	ReceivedThrough int64 `json:"received_through"`
 }
 
 type SyncRequest struct {

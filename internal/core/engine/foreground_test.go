@@ -108,6 +108,10 @@ func TestOnForegroundRefreshesNetworkAndWakesRetry(t *testing.T) {
 			waitForDial(t)
 		})
 	}
+	r.discoveryChanged()
+	waitForDial(t)
+	ws.EnsurePeer(peer)
+	waitForDial(t)
 }
 
 func TestDefaultDeviceNamePreservesExplicitRename(t *testing.T) {

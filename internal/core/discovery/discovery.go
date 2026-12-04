@@ -46,6 +46,7 @@ type packet struct {
 type entry struct {
 	udp, mdns           Advertisement
 	udpUntil, mdnsUntil time.Time
+	latestMDNS          bool
 }
 
 type Config struct {
@@ -103,7 +104,7 @@ func Start(ctx context.Context, config Config, onChange func()) (*Discovery, err
 	}
 	d.wg.Go(func() { d.maintain(ctx) })
 	d.mu.Lock()
-	d.advertise(120)
+	d.announce()
 	d.mu.Unlock()
 	context.AfterFunc(ctx, d.stop)
 	return d, nil
@@ -186,7 +187,15 @@ func (d *Discovery) Update(config Config) {
 			s.join(config.Interfaces)
 		}
 	}
-	d.advertise(120)
+	d.announce()
+}
+
+// announce publishes the current endpoint on both discovery channels.
+func (d *Discovery) announce() {
+	if !d.config.Stealth {
+		d.advertise(120)
+		d.sendUDP("ANNOUNCE")
+	}
 }
 
 func (d *Discovery) Probe() {
@@ -356,6 +365,13 @@ func (e entry) current(now time.Time) Advertisement {
 	if now.Before(e.mdnsUntil) {
 		ad := e.mdns
 		if now.Before(e.udpUntil) {
+			if e.udp.Port != ad.Port {
+				// Each address belongs to the listener port in its advertisement.
+				if e.latestMDNS {
+					return ad
+				}
+				return e.udp
+			}
 			ad.DeviceID = e.udp.DeviceID
 			ad.CandidateIPs = slices.Clone(e.udp.CandidateIPs)
 			for _, ip := range e.mdns.CandidateIPs {
@@ -386,6 +402,9 @@ func (d *Discovery) store(a Advertisement, expires time.Time, mdns bool) {
 		e.mdns, e.mdnsUntil = a, expires
 	} else {
 		e.udp, e.udpUntil = a, expires
+	}
+	if now.Before(expires) {
+		e.latestMDNS = mdns
 	}
 	d.entries[key] = e
 	changed := !reflect.DeepEqual(previous, e.current(now))

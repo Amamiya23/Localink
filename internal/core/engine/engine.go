@@ -273,7 +273,7 @@ func (r *runtime) start() error {
 	r.port = r.server.Port()
 	r.mu.Unlock()
 	if !r.engine.opts.DisableDiscovery {
-		d, err := discovery.Start(r.ctx, r.discoveryConfig(), func() { r.engine.emit(Event{Type: EventNearby}) })
+		d, err := discovery.Start(r.ctx, r.discoveryConfig(), r.discoveryChanged)
 		if err != nil {
 			r.engine.emit(Event{Type: EventError, Err: err})
 		} else {
@@ -438,6 +438,11 @@ func (r *runtime) discoveryConfig() discovery.Config {
 		DisplayName: setting[string](r.settings, "device.display_name"), DeviceType: r.deviceType,
 		Port: r.port, CandidateIPs: ipsToStrings(r.candidates), Pairable: active}, Interfaces: slices.Clone(r.interfaces),
 		Stealth: setting[bool](r.settings, "network.stealth_mode"), AllowTrustedProbe: setting[bool](r.settings, "network.stealth_allow_trusted_probe")}
+}
+
+func (r *runtime) discoveryChanged() {
+	r.ws.WakeOfflinePeers()
+	r.engine.emit(Event{Type: EventNearby})
 }
 
 func (r *runtime) updateDiscovery() {

@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -45,6 +47,14 @@ func decodeAs[T any](data json.RawMessage, apply func(T) error) error {
 }
 
 func (r *runtime) control(ctx context.Context, s *protocol.Session, f protocol.Frame) error {
+	err := r.applyControl(ctx, s, f)
+	if err != nil && ctx.Err() == nil {
+		r.engine.emit(Event{Type: EventError, PeerID: s.PeerID, Err: fmt.Errorf("apply %s: %w", f.Type, err)})
+	}
+	return err
+}
+
+func (r *runtime) applyControl(ctx context.Context, s *protocol.Session, f protocol.Frame) error {
 	if trusted, err := r.db.IsTrusted(ctx, s.PeerID); err != nil || !trusted {
 		return errors.Join(err, errors.New("device is not trusted"))
 	}
@@ -52,7 +62,7 @@ func (r *runtime) control(ctx context.Context, s *protocol.Session, f protocol.F
 	case protocol.HELLO:
 		return decodeAs(f.Payload, func(h protocol.Hello) error { return r.remoteHello(ctx, s, h) })
 	case protocol.MSGPUSH:
-		return decodeAs(f.Payload, func(msg protocol.Message) error { return r.incoming(ctx, s, msg) })
+		return decodeAs(f.Payload, func(msg protocol.Message) error { return r.incoming(ctx, s, msg, false) })
 	case protocol.MSGACK:
 		return decodeAs(f.Payload, func(ack protocol.MessageAck) error {
 			if err := r.db.AcknowledgeMessage(ctx, s.PeerID, ack.MsgID, ack.OriginSeq, time.Now().UnixMilli()); err != nil {
@@ -61,6 +71,8 @@ func (r *runtime) control(ctx context.Context, s *protocol.Session, f protocol.F
 			r.engine.emit(Event{Type: EventDelivery, PeerID: s.PeerID, MsgID: ack.MsgID})
 			return nil
 		})
+	case protocol.MSGCONFLICT:
+		return decodeAs(f.Payload, func(conflict protocol.MessageSequenceConflict) error { return r.resequence(ctx, s.PeerID, conflict) })
 	case protocol.SYNCREQ:
 		return decodeAs(f.Payload, func(req protocol.SyncRequest) error { return r.syncPage(ctx, s, req) })
 	case protocol.SYNCRESP:
@@ -85,6 +97,21 @@ func (r *runtime) control(ctx context.Context, s *protocol.Session, f protocol.F
 	default:
 		return errors.New("unknown control frame type")
 	}
+}
+
+func (r *runtime) resequence(ctx context.Context, peer string, conflict protocol.MessageSequenceConflict) error {
+	if !protocol.IsUUIDv7(conflict.MsgID) || conflict.OriginSeq <= 0 ||
+		conflict.ReceivedThrough < conflict.OriginSeq || conflict.ReceivedThrough == math.MaxInt64 {
+		return errors.New("invalid message sequence conflict")
+	}
+	r.sendMu.Lock()
+	defer r.sendMu.Unlock()
+	err := r.db.ResequenceQueuedMessage(ctx, peer, r.id.DeviceID, conflict.MsgID,
+		conflict.OriginSeq, conflict.ReceivedThrough, time.Now().UnixMilli())
+	if err == nil {
+		r.wakeOutbox()
+	}
+	return err
 }
 
 func (r *runtime) remoteHello(ctx context.Context, s *protocol.Session, h protocol.Hello) error {
@@ -162,10 +189,10 @@ func (r *runtime) applyPage(ctx context.Context, s *protocol.Session, resp proto
 	}
 	var previous int64
 	for i, msg := range resp.Messages {
-		if i > 0 && msg.OriginSeq != previous+1 || i == len(resp.Messages)-1 && msg.OriginSeq != resp.NextSinceSeq {
+		if msg.OriginSeq <= previous || i == len(resp.Messages)-1 && msg.OriginSeq != resp.NextSinceSeq {
 			return errors.New("unordered sync page")
 		}
-		if err := r.incoming(ctx, s, msg); err != nil {
+		if err := r.incoming(ctx, s, msg, true); err != nil {
 			return err
 		}
 		previous = msg.OriginSeq
@@ -180,7 +207,7 @@ func (r *runtime) applyPage(ctx context.Context, s *protocol.Session, resp proto
 	return nil
 }
 
-func (r *runtime) incoming(ctx context.Context, s *protocol.Session, wire protocol.Message) error {
+func (r *runtime) incoming(ctx context.Context, s *protocol.Session, wire protocol.Message, fromSync bool) error {
 	if wire.OriginDeviceID != s.PeerID || wire.OriginSeq <= 0 || !protocol.IsUUIDv7(wire.MsgID) || wire.CreatedAt <= 0 {
 		return errors.New("invalid message origin")
 	}
@@ -189,14 +216,20 @@ func (r *runtime) incoming(ctx context.Context, s *protocol.Session, wire protoc
 	if err != nil {
 		return err
 	}
-	if wire.OriginSeq > seq+1 {
+	if !fromSync && wire.OriginSeq > seq && wire.OriginSeq-seq > 1 {
 		return s.Send(ctx, protocol.SYNCREQ, protocol.SyncRequest{SinceSeq: seq, Limit: 100})
 	}
 	ack := protocol.MessageAck{MsgID: wire.MsgID, OriginSeq: wire.OriginSeq}
 	if wire.OriginSeq <= seq {
 		msg, err := r.db.GetMessage(ctx, wire.MsgID)
-		if err != nil || msg.ConvID != conv || msg.OriginDeviceID != s.PeerID || msg.OriginSeq != wire.OriginSeq {
-			return errors.New("conflicting message sequence")
+		if errors.Is(err, storage.ErrNotFound) {
+			return s.Send(ctx, protocol.MSGCONFLICT, protocol.MessageSequenceConflict{MessageAck: ack, ReceivedThrough: seq})
+		}
+		if err != nil {
+			return err
+		}
+		if msg.ConvID != conv || msg.OriginDeviceID != s.PeerID || msg.OriginSeq != wire.OriginSeq {
+			return errors.New("message ID does not match its stored origin")
 		}
 		return s.Send(ctx, protocol.MSGACK, ack)
 	}

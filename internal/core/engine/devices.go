@@ -300,6 +300,7 @@ func (e *Engine) TriggerProbe() error {
 		return err
 	}
 	r.probe(false)
+	r.ws.WakeOfflinePeers()
 	if changed {
 		return r.broadcastProfile(r.ctx)
 	}

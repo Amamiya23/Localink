@@ -98,7 +98,11 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *Manager) EnsurePeer(peerID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || peerID == m.opts.Identity.DeviceID || m.opts.Resolve == nil || m.workers[peerID] != nil {
+	if m.closed || peerID == m.opts.Identity.DeviceID || m.opts.Resolve == nil {
+		return
+	}
+	if worker := m.workers[peerID]; worker != nil {
+		m.wakeOfflinePeer(peerID, worker)
 		return
 	}
 	delete(m.blocked, peerID)
@@ -121,11 +125,16 @@ func (m *Manager) WakeOfflinePeers() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for peerID, worker := range m.workers {
-		if m.sessions[peerID] == nil {
-			select {
-			case worker.wake <- struct{}{}:
-			default:
-			}
+		m.wakeOfflinePeer(peerID, worker)
+	}
+}
+
+// wakeOfflinePeer runs with mu held.
+func (m *Manager) wakeOfflinePeer(peerID string, worker *peerWorker) {
+	if m.sessions[peerID] == nil {
+		select {
+		case worker.wake <- struct{}{}:
+		default:
 		}
 	}
 }
