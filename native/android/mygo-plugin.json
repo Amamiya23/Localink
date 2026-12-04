@@ -1,0 +1,26 @@
+{
+  "mobile": {
+    "id": "localinkAndroid",
+    "android": {
+      "sources": ["kotlin/*.kt"],
+      "class": "LocalinkAndroidPlugin",
+      "permissions": [
+        "INTERNET", "ACCESS_WIFI_STATE", "CHANGE_WIFI_MULTICAST_STATE",
+        "CAMERA", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC",
+        "POST_NOTIFICATIONS", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO"
+      ],
+      "dependencies": [
+        "androidx.camera:camera-camera2:1.6.2",
+        "androidx.camera:camera-lifecycle:1.6.2",
+        "androidx.camera:camera-view:1.6.2",
+        "androidx.exifinterface:exifinterface:1.4.2",
+        "com.google.zxing:core:3.5.4"
+      ],
+      "application": [
+        "<activity android:name=\"dev.mygo.ShareReceiverActivity\" android:exported=\"true\" android:excludeFromRecents=\"true\"><intent-filter><action android:name=\"android.intent.action.SEND\"/><action android:name=\"android.intent.action.SEND_MULTIPLE\"/><category android:name=\"android.intent.category.DEFAULT\"/><data android:mimeType=\"*/*\"/></intent-filter></activity>",
+        "<activity android:name=\"dev.mygo.LocalinkScannerActivity\" android:exported=\"false\"/>",
+        "<service android:name=\"dev.mygo.TransferForegroundService\" android:exported=\"false\" android:foregroundServiceType=\"dataSync\"/>"
+      ]
+    }
+  }
+}

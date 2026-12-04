@@ -1,0 +1,544 @@
+package desktop
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+	"localink/internal/core/engine"
+	"localink/internal/core/identity"
+	"localink/internal/core/storage"
+	blob "localink/internal/core/transfer"
+)
+
+func testEngine(t *testing.T, name string) *engine.Engine {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	e := engine.New(engine.Options{UserDataDir: t.TempDir(), IdentityStore: &identity.MemorySecretStore{},
+		ListenAddress: "127.0.0.1", CandidateIPs: []netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		DeviceType: "desktop", PreferredPort: port, DisableDiscovery: true})
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for key, value := range map[string]any{
+		"device.display_name": name,
+		"storage.receive_dir": t.TempDir(),
+	} {
+		if err := e.SetSetting(t.Context(), key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return e
+}
+
+func testPair(t *testing.T) (*engine.Engine, *engine.Engine, string) {
+	t.Helper()
+	left, right := testEngine(t, "本机 A"), testEngine(t, "对端 B")
+	session, err := right.StartPairingSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := left.PairByQR(t.Context(), session.QRURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right.ClosePairingSession()
+	return left, right, device.DeviceID
+}
+
+func testApp(t *testing.T, e *engine.Engine) *App {
+	t.Helper()
+	a := New(e)
+	a.run = func(fn func()) { fn() }
+	a.post = func(fn func()) { fn() }
+	a.identity, _ = e.Identity()
+	a.settings, _ = e.Settings()
+	a.refreshDevices()
+	a.refreshFeed("")
+	t.Cleanup(a.Close)
+	return a
+}
+
+func click(t *testing.T, v *ui.Tester, text string) {
+	t.Helper()
+	if err := v.Click(text); err != nil {
+		t.Fatalf("click %q: %v; visible %v", text, err, v.Texts())
+	}
+}
+
+func has(t *testing.T, v *ui.Tester, text string) {
+	t.Helper()
+	if !v.HasText(text) {
+		t.Fatalf("missing %q; visible %v", text, v.Texts())
+	}
+}
+
+func mustVisible(t *testing.T, v *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	r, ok := v.Find(label)
+	if !ok {
+		t.Fatalf("missing element %q; visible %v", label, v.Texts())
+	}
+	return r
+}
+
+func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
+	a := testApp(t, testEngine(t, "首次启动"))
+	frames := 0
+	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c) }, 960, 700)
+	has(t, v, "在另一台设备上打开 Localink 扫码配对")
+	click(t, v, "添加第一台设备")
+	if a.pair == nil || a.pair.qr == nil || len(a.pair.session.Code) != 4 {
+		t.Fatal("missing pairing session, QR or four-digit code")
+	}
+	mustVisible(t, v, "本机配对二维码")
+	has(t, v, a.pair.session.Code)
+	for _, label := range v.Texts() {
+		if strings.Contains(label, "SPKI") || label == a.pair.session.ShortCode {
+			t.Fatalf("technical pairing details are visible: %q", label)
+		}
+	}
+	var copied string
+	a.clipboardWrite = func(data transfer.Data) error {
+		value, err := data.Read(transfer.Text)
+		copied = string(value)
+		return err
+	}
+	click(t, v, "复制本机配对码")
+	if copied != a.pair.session.Code {
+		t.Fatalf("copied %q, want %q", copied, a.pair.session.Code)
+	}
+	has(t, v, "已复制")
+	if _, ok := v.Find("对方 IP"); ok {
+		t.Fatal("manual address starts expanded")
+	}
+	click(t, v, "局域网未发现？手动输入 IP")
+	mustVisible(t, v, "对方 IP")
+	click(t, v, "局域网未发现？手动输入 IP")
+	if _, ok := v.Find("对方 IP"); ok {
+		t.Fatal("manual address did not collapse")
+	}
+	has(t, v, "60s")
+	v.Advance(time.Second)
+	has(t, v, "59s")
+	v.Advance(800 * time.Millisecond)
+	if v.HasText("已复制") {
+		t.Fatal("copy confirmation did not expire")
+	}
+	v.Key(0, ui.KeyEscape)
+	if a.pair != nil {
+		t.Fatal("Escape did not close pairing")
+	}
+	if session, err := a.engine.PairingSession(); err != nil || session.QRURI != "" {
+		t.Fatalf("session still active: %v %v", session.ExpiresAt, err)
+	}
+	v.Advance(time.Second)
+	before := frames
+	v.Advance(2 * time.Second)
+	if frames != before || v.FramePending() {
+		t.Fatalf("closed modal rebuilt %d frames in 2 seconds", frames-before)
+	}
+}
+
+func TestAggregateFiltersFTSDebounceAndSearchJump(t *testing.T) {
+	left, right, peer := testPair(t)
+	link, err := left.SendText(t.Context(), peer, "共同标记 https://example.org/localink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := left.SendText(t.Context(), peer, "另一个普通文本"); err != nil {
+		t.Fatal(err)
+	}
+	localID, _ := left.Identity()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		matches, err := right.SearchMessages(t.Context(), "共同标记", "peer_"+localID.DeviceID, 10)
+		if err == nil && len(matches) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("paired peer did not receive searchable message: %v, %v", matches, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	a := testApp(t, left)
+	v := ui.NewTester(a.view, 960, 700)
+	v.SetTitleBar(ui.TitleBar{Height: 42, Right: 138})
+	has(t, v, "另一个普通文本")
+	if r := mustVisible(t, v, "来源设备"); r.Y < titlebarHeight || r.Y+r.H > titlebarHeight+filterHeight ||
+		r.X+r.W != 960-contentInset {
+		t.Fatalf("source filter is outside the secondary bar: %+v", r)
+	}
+	if r := mustVisible(t, v, "全部"); r.Y < titlebarHeight || r.X != sidebarWidth+contentInset {
+		t.Fatalf("type chips are outside the secondary bar: %+v", r)
+	}
+	if r := mustVisible(t, v, "搜索全部内容"); r.Y+r.H > titlebarHeight || r.X+r.W > 960-138 {
+		t.Fatalf("search is outside the title bar: %+v", r)
+	}
+	click(t, v, "链接")
+	if v.HasText("另一个普通文本") || len(a.feed().cards) != 1 || a.feed().cards[0].MsgID != link.MsgID {
+		t.Fatal("link filter did not restrict the aggregate list")
+	}
+	click(t, v, "来源设备")
+	if err := v.ChooseMenuItem("对端 B"); err != nil {
+		t.Fatal(err)
+	}
+	if a.feed().source != peer {
+		t.Fatalf("source filter selected %q", a.feed().source)
+	}
+	click(t, v, "搜索全部内容")
+	if !v.Focused("搜索全部内容") {
+		t.Fatal("opening search did not focus its input")
+	}
+	v.Type("共同标记")
+	v.Advance(219 * time.Millisecond)
+	if len(a.search.cards) != 0 || !a.search.busy {
+		t.Fatal("search ran before debounce")
+	}
+	v.Advance(time.Millisecond)
+	if len(a.search.cards) != 1 || a.search.cards[0].MsgID != link.MsgID {
+		t.Fatalf("FTS search returned %+v", a.search.cards)
+	}
+	click(t, v, "查看会话")
+	if a.page != peer || a.search.query != "" {
+		t.Fatal("result click did not open the conversation")
+	}
+	has(t, v, "共同标记 https://example.org/localink")
+	click(t, v, "搜索此会话")
+	v.Type("无匹配词条")
+	v.Advance(220 * time.Millisecond)
+	has(t, v, "没有匹配的内容")
+	if a.search.err != nil {
+		t.Fatal(a.search.err)
+	}
+	var pending []func()
+	a.run = func(fn func()) { pending = append(pending, fn) }
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Type("共同标记")
+	v.Advance(searchDelay)
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Type("另一个")
+	v.Advance(searchDelay)
+	if len(pending) != 2 {
+		t.Fatalf("expected two search requests, got %d", len(pending))
+	}
+	pending[1]()
+	pending[0]()
+	v.Frame()
+	if a.search.err != nil || len(a.search.cards) != 1 || a.search.cards[0].TextContent != "另一个普通文本" {
+		t.Fatalf("superseded query overwrote the newer result: %+v, %v", a.search.cards, a.search.err)
+	}
+}
+
+func TestComposerIMEURLCodeAndClipboardPNG(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	var copied string
+	a.clipboardWrite = func(data transfer.Data) error {
+		value, err := data.Read(transfer.Text)
+		copied = string(value)
+		return err
+	}
+	v := ui.NewTester(a.view, 960, 700)
+	click(t, v, "对端 B")
+	has(t, v, "已与 对端 B 建立加密局域网连接")
+	click(t, v, "消息输入")
+	v.Compose("nihao", 5)
+	v.Key(0, ui.KeyEnter)
+	if list, _ := left.ListMessages(t.Context(), "peer_"+peer, "", 10); len(list) != 0 {
+		t.Fatal("IME composition sent a message")
+	}
+	v.Type("你好")
+	v.Key(ui.Shift, ui.KeyEnter)
+	v.Type("验证码：482619 https://example.org")
+	v.Key(0, ui.KeyEnter)
+	messages, err := left.ListMessages(t.Context(), "peer_"+peer, "", 10)
+	if err != nil || len(messages) != 1 || messages[0].TextContent != "你好\n验证码：482619 https://example.org" {
+		t.Fatalf("sent text: %+v, %v", messages, err)
+	}
+	mustVisible(t, v, "https://example.org")
+	click(t, v, "复制验证码 482619")
+	if copied != "482619" {
+		t.Fatalf("clipboard contained %q", copied)
+	}
+	has(t, v, "已复制")
+
+	click(t, v, "消息输入")
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	v.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, photo.Bytes()))))
+	v.Key(ui.Cmd, ui.KeyV)
+	if len(a.draft(peer).pngs) != 1 {
+		t.Fatal("PNG paste did not stage an attachment")
+	}
+	v.Key(0, ui.KeyEnter)
+	messages, err = left.ListMessages(t.Context(), "peer_"+peer, "", 10)
+	if err != nil || len(messages) != 2 || messages[0].MsgType != storage.MessageMediaGroup {
+		t.Fatalf("sent clipboard image: %+v, %v", messages, err)
+	}
+	atts, err := left.ListAttachments(t.Context(), messages[0].MsgID)
+	if err != nil || len(atts) != 1 || atts[0].Width == nil || *atts[0].Width != 8 {
+		t.Fatalf("clipboard image metadata: %+v, %v", atts, err)
+	}
+	if got, err := os.ReadFile(atts[0].Local.Locator); err != nil || !bytes.Equal(got, photo.Bytes()) {
+		t.Fatalf("durable PNG source was missing or changed: %v", err)
+	}
+}
+
+func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.navigate(peer, "")
+	f := a.feed()
+	att := storage.Attachment{AttID: "file1", FileName: "远端归档.zip", FileSize: 2048}
+	att.Local.State = storage.RemoteOnly
+	file := &card{Message: storage.Message{MsgID: "m1", OriginDeviceID: peer, MsgType: storage.MessageFile}, files: []storage.Attachment{att}}
+	f.cards = []card{*file}
+	v := ui.NewTester(a.view, 960, 700)
+	r := mustVisible(t, v, "打开文件 "+att.FileName)
+	x, y := r.X+12, r.Y+12
+	v.Press(x, y)
+	v.Move(x+35, y)
+	v.Release(x+35, y)
+	has(t, v, "请先拉取到本地后再拖出")
+	a.active[att.AttID] = blob.ActiveTransfer{AttID: att.AttID, BytesDone: 1024, TotalBytes: 2048, SpeedBPS: 1024}
+	v.Frame()
+	mustVisible(t, v, "取消传输")
+	has(t, v, "50%")
+	has(t, v, "1.0 KiB / 2.0 KiB · 1.0 KiB/s · —")
+	if v.HasText("暂停") {
+		t.Fatal("transfer actions offered pause")
+	}
+	click(t, v, "取消传输")
+	delete(a.active, att.AttID)
+	a.failed[att.AttID] = true
+	v.Frame()
+	has(t, v, "传输未完成 · 点击从头重试")
+	f.cards[0].files[0].Local.State = storage.SourceModified
+	v.Frame()
+	mustVisible(t, v, "拉取最新版")
+	f.cards[0].files[0].Local.State = storage.SourceMissing
+	v.Frame()
+	mustVisible(t, v, "重新关联")
+	if err := v.RightClick("打开文件 " + att.FileName); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(v.Menu(), "/"), "重新关联") {
+		t.Fatalf("relink missing from context menu: %v", v.Menu())
+	}
+	v.CloseMenu()
+	var photos []storage.Attachment
+	for _, name := range []string{"1.png", "2.png", "3.png", "4.png", "5.png"} {
+		photos = append(photos, storage.Attachment{AttID: name, FileName: name})
+	}
+	f.cards = []card{{Message: storage.Message{MsgID: "gallery", OriginDeviceID: peer, MsgType: storage.MessageMediaGroup}, files: photos}}
+	v.Frame()
+	has(t, v, "+1")
+	click(t, v, "预览 4.png")
+	v.Key(0, ui.KeyRight)
+	if !a.preview.Active() || a.preview.Current().Name != "5.png" {
+		t.Fatal("folded image could not be reached")
+	}
+	v.Advance(200 * time.Millisecond)
+	if !a.modalBlur {
+		t.Fatal("lightbox did not blur the desktop")
+	}
+	v.Wheel(455, 300, 0, -120)
+	if a.preview.Zoom <= 1 {
+		t.Fatalf("wheel zoom = %f", a.preview.Zoom)
+	}
+	v.Key(0, ui.KeyEscape)
+	if a.preview.Active() {
+		t.Fatal("Escape did not dismiss lightbox")
+	}
+	v.Advance(220 * time.Millisecond)
+	if a.modalBlur {
+		t.Fatal("closed lightbox left the desktop blurred")
+	}
+}
+
+func TestSettingsThemeStealthAndIdle(t *testing.T) {
+	a := testApp(t, testEngine(t, "设置测试"))
+	frames := 0
+	var dark bool
+	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c); dark = c.Theme().Dark }, 960, 700)
+	click(t, v, "设置")
+	has(t, v, "常规")
+	has(t, v, "传输与存储")
+	click(t, v, "缩略图缓存上限（MiB）")
+	if err := v.ChooseMenuItem("自定义…"); err != nil {
+		t.Fatal(err)
+	}
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Type("275")
+	click(t, v, "保存")
+	if value := setting[int64](a.settings, "storage.thumb_cache_limit_mb"); value != 275 {
+		t.Fatalf("custom cache limit was saved as %d", value)
+	}
+	click(t, v, "切换外观")
+	if err := v.ChooseMenuItem("深色"); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if !dark || setting[string](a.settings, "ui.theme") != "dark" {
+		t.Fatal("dark theme not applied or saved")
+	}
+	v.Scroll(600, 470, 0, 700)
+	has(t, v, "网络与安全")
+	has(t, v, "关于")
+	if _, ok := v.Find("允许已信任设备局域网重连探测"); ok {
+		t.Fatal("stealth opt-in subsetting visible before enabling stealth")
+	}
+	click(t, v, "切换隐身模式")
+	v.Frame()
+	mustVisible(t, v, "允许已信任设备局域网重连探测")
+	if setting[bool](a.settings, "network.stealth_allow_trusted_probe") {
+		t.Fatal("stealth subsetting should still be off")
+	}
+	click(t, v, "检查更新")
+	has(t, v, "尚未配置发布地址")
+	click(t, v, "全部内容")
+	v.Advance(2 * time.Second)
+	before := frames
+	v.Advance(2 * time.Second)
+	if frames != before || v.FramePending() {
+		t.Fatalf("idle view rebuilt %d frames in 2 seconds", frames-before)
+	}
+}
+
+func TestCopyFileToSamePathAndOverwrite(t *testing.T) {
+	src, dst := filepath.Join(t.TempDir(), "source"), filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(src, []byte("source data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(src, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(dst); err != nil || string(data) != "source data" {
+		t.Fatalf("saved %q, %v", data, err)
+	}
+}
+
+func TestAggregateDropConfirmsBeforeQueueing(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	v := ui.NewTester(a.view, 800, 580)
+	path := filepath.Join(t.TempDir(), "drop.txt")
+	if err := os.WriteFile(path, []byte("drag and drop"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !v.DragFiles(500, 250) {
+		t.Fatal("the aggregate view rejected a file drag")
+	}
+	has(t, v, "松手后确认发送给 对端 B")
+	if !v.DropFiles(500, 250, path) {
+		t.Fatal("the aggregate view rejected a file drop")
+	}
+	if msgs, err := left.ListMessages(t.Context(), "peer_"+peer, "", 10); err != nil || len(msgs) != 0 {
+		t.Fatalf("drop sent before confirmation: %v, %v", msgs, err)
+	}
+	click(t, v, "确认发送")
+	if msgs, err := left.ListMessages(t.Context(), "peer_"+peer, "", 10); err != nil || len(msgs) != 1 {
+		t.Fatalf("confirmed drop was not queued: %v, %v", msgs, err)
+	}
+}
+
+func TestDesktopControlsFitMinimumWindow(t *testing.T) {
+	const width, height = 800, 580
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.devices[0].DisplayName = strings.Repeat("名称很长的设备", 7)
+	const body = "这条消息用于检查较大的正文和行高。"
+	fileName := strings.Repeat("很长的文件名", 10) + ".zip"
+	message := card{Message: storage.Message{MsgID: "minimum-text", OriginDeviceID: peer, MsgType: storage.MessageText, TextContent: body}}
+	file := card{Message: storage.Message{MsgID: "minimum-file", OriginDeviceID: peer, MsgType: storage.MessageFile},
+		files: []storage.Attachment{{AttID: "minimum-attachment", FileName: fileName, FileSize: 1234}}}
+	a.feed().cards = []card{message, file}
+	v := ui.NewTester(a.view, width, height)
+	v.SetTitleBar(ui.TitleBar{Height: titlebarHeight, Right: 138})
+	fits := func(label string, minHeight float32) ui.Rect {
+		t.Helper()
+		r := mustVisible(t, v, label)
+		if r.W <= 0 || r.H < minHeight || r.X < 0 || r.Y < 0 || r.X+r.W > width || r.Y+r.H > height {
+			t.Fatalf("%q clipped at %dx%d: %+v", label, width, height, r)
+		}
+		return r
+	}
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		v.SetScale(scale)
+		fits("来源设备", 32)
+		fits(body, 17)
+		fits("打开文件 "+fileName, 42)
+	}
+	click(t, v, a.devices[0].DisplayName)
+	a.feed().cards = []card{message, file}
+	v.Frame()
+	fits(body, 17)
+	fits("打开文件 "+fileName, 42)
+	fits("消息输入", 32)
+	fits("发送", 32)
+
+	click(t, v, "设置")
+	header := fits("常规", 16)
+	modify := fits("修改本机名称", 32)
+	appearance := fits("切换外观", 32)
+	if header.Y >= modify.Y || appearance.Y-modify.Y < 48 {
+		t.Fatalf("settings controls are compressed: header %+v, name %+v, appearance %+v", header, modify, appearance)
+	}
+	fits("更改", 32)
+	click(t, v, "添加设备")
+	v.Advance(220 * time.Millisecond)
+	if !a.modalBlur {
+		t.Fatal("pairing did not blur the settings page")
+	}
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		v.SetScale(scale)
+		qr := fits("本机配对二维码", 144)
+		code := fits("对方配对码或配对链接", 34)
+		if qr.W != 144 || qr.X+qr.W >= code.X || code.X+code.W > (width+460)/2-18 {
+			t.Fatalf("pairing columns overlap or overflow at scale %g: QR %+v, code %+v", scale, qr, code)
+		}
+	}
+	click(t, v, "局域网未发现？手动输入 IP")
+	v.Advance(200 * time.Millisecond)
+	fits("对方 IP", 32)
+	click(t, v, "AP 隔离与防火墙排障")
+	v.Advance(220 * time.Millisecond)
+	fits("重试", 32)
+	v.Key(0, ui.KeyEscape)
+	if a.pair == nil || a.modal != nil || !a.modalBlur {
+		t.Fatal("dismissing diagnostics also cleared the underlying pairing backdrop")
+	}
+	v.Key(0, ui.KeyEscape)
+	v.Advance(time.Second)
+	if a.pair != nil || a.modalBlur {
+		t.Fatal("closing the last dialog did not restore the settings page")
+	}
+}

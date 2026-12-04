@@ -29,6 +29,7 @@ __pycache__/
 node_modules/
 dist/
 build/
+.mygo/
 coverage/
 .pytest_cache/
 .venv/

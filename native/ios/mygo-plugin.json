@@ -1,0 +1,20 @@
+{
+  "mobile": {
+    "id": "localinkIOS",
+    "ios": {
+      "sources": ["swift/*.swift", "ShareQueueFormat.swift"],
+      "class": "LocalinkIOSPlugin",
+      "frameworks": ["Photos", "PhotosUI", "UniformTypeIdentifiers", "AVFoundation", "Vision", "Security", "Network", "QuickLook", "CryptoKit"],
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Localink 通过局域网发现设备并传输内容。",
+        "NSBonjourServices": ["_localink._tcp"],
+        "NSCameraUsageDescription": "扫描其他设备的 Localink 配对二维码。",
+        "NSPhotoLibraryUsageDescription": "选择并读取要发送的图片和视频。",
+        "NSPhotoLibraryAddUsageDescription": "将收到的图片和视频保存到系统相册。"
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.app.localink.desktop"]
+      }
+    }
+  }
+}
