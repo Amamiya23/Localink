@@ -344,6 +344,14 @@ func (e *Engine) ListAttachments(ctx context.Context, msgID string) ([]storage.A
 	return r.db.ListAttachmentsByMessage(ctx, msgID)
 }
 
+func (e *Engine) LoadMessageDetails(ctx context.Context, messages []storage.Message, localID string) (map[string]storage.MessageDetails, error) {
+	r, err := e.running()
+	if err != nil {
+		return nil, err
+	}
+	return r.db.LoadMessageDetails(ctx, messages, localID)
+}
+
 func (e *Engine) Thumbnail(hash string) ([]byte, error) {
 	r, err := e.running()
 	if err != nil {

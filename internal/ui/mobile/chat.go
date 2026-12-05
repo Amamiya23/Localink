@@ -3,7 +3,6 @@ package mobile
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -142,7 +141,7 @@ func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
 		})
 		return
 	}
-	if chat && card.MsgType == storage.MessageText && card.ExtractedOTP == "" && (card.ExtractedURLsJSON == "" || card.ExtractedURLsJSON == "[]" || card.ExtractedURLsJSON == "null") {
+	if chat && card.MsgType == storage.MessageText && card.ExtractedOTP == "" && len(card.links) == 0 {
 		textWidth, _ := c.MeasureText(0, ui.Span{Text: card.TextContent, Size: 15})
 		width = min(width, max(190, textWidth+26))
 	}
@@ -216,13 +215,11 @@ func (a *App) messageText(c *ui.Context, p theme.Palette, card feedCard) {
 	if card.TextContent == "" {
 		return
 	}
-	var urls []string
-	_ = json.Unmarshal([]byte(card.ExtractedURLsJSON), &urls)
-	if len(urls) != 1 || strings.TrimSpace(card.TextContent) != urls[0] {
+	if len(card.links) != 1 || strings.TrimSpace(card.TextContent) != card.links[0] {
 		components.HighlightedText(c, p, card.TextContent, a.searchMatch).FontSize(15).
 			TextColor(p.TextPrimary).LineHeight(1.45).Selectable()
 	}
-	for _, url := range urls {
+	for _, url := range card.links {
 		theme.Technical(ui.Link(c.Key(url), url, "")).MinWidth(0).FontSize(13).TextColor(p.BlueText).
 			OnClick(func() { a.work("打开链接", func() error { return mygo.Shell.OpenExternal(url) }) })
 	}
@@ -345,7 +342,7 @@ func (a *App) gallery(c *ui.Context, p theme.Palette, files []storage.Attachment
 				AlignItems(ui.Center).Justify(ui.Center).Label(att.FileName).FocusRingColor(p.BlueFocus).
 				OnClick(func() { a.openPreview(files, index) })
 			thumb := a.galleryImage(cell, att)
-			imageWidth, imageHeight := components.PhotoSize(att, thumb, width, 240)
+			imageWidth, imageHeight := components.PhotoSize(att, thumb, width, components.GalleryPhotoHeight)
 			cell.Size(imageWidth, imageHeight).Shrink(0)
 			if thumb != nil {
 				cell.Draw(func(painter *ui.Painter, r ui.Rect) {
@@ -375,21 +372,22 @@ func (a *App) galleryImage(element ui.Element, att storage.Attachment) *ui.Bitma
 	key := a.photoKey(att)
 	if state.key != key {
 		*state = thumbState{key: key}
-		show := func(bitmap *ui.Bitmap) {
-			a.post(func() {
-				if state.key == key {
-					state.image = bitmap
-				}
-			})
-		}
 		a.run(func() {
-			if bitmap := a.cachedThumbnail(att.ThumbHash); bitmap != nil {
-				show(bitmap)
-			}
+			var bitmap *ui.Bitmap
 			if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
-				if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, 1280); err == nil {
-					show(ui.NewBitmap(img))
+				if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, components.GalleryBitmapEdge); err == nil {
+					bitmap = ui.NewBitmap(img)
 				}
+			}
+			if bitmap == nil {
+				bitmap = a.cachedThumbnail(att.ThumbHash)
+			}
+			if bitmap != nil {
+				a.post(func() {
+					if state.key == key {
+						state.image = bitmap
+					}
+				})
 			}
 		})
 	}
@@ -448,7 +446,7 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 			frame := components.PhotoFrame{}
 			if att.Local.Locator != "" {
 				if img, err := a.readPreviewPhoto(att); err == nil {
-					frame.Bitmap = ui.NewBitmap(img)
+					frame.Bitmap = components.PhotoBitmap(img, components.PreviewBitmapEdge)
 				}
 			}
 			if frame.Bitmap == nil {
@@ -508,7 +506,7 @@ func (a *App) drawPreview(c *ui.Context) {
 
 func (a *App) readPreviewPhoto(att storage.Attachment) (image.Image, error) {
 	if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
-		return bridge.DecodeImagePreview(a.ctx, att.Local.Locator, 4096)
+		return bridge.DecodeImagePreview(a.ctx, att.Local.Locator, components.PreviewBitmapEdge)
 	}
 	return a.readPhoto(att)
 }

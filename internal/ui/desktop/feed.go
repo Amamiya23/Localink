@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -248,23 +247,16 @@ func (a *App) refreshFeed(target string) {
 }
 
 func (a *App) cards(ctx context.Context, messages []storage.Message, localID string) ([]card, error) {
+	details, err := a.engine.LoadMessageDetails(ctx, messages, localID)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]card, 0, len(messages))
 	for _, msg := range messages {
-		item := card{Message: msg}
-		_ = json.Unmarshal([]byte(msg.ExtractedURLsJSON), &item.links)
-		if msg.MsgType != storage.MessageText {
-			var err error
-			item.files, err = a.engine.ListAttachments(ctx, msg.MsgID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if msg.OriginDeviceID == localID {
-			status, err := a.engine.DeliveryStatus(ctx, msg.MsgID, peerID(msg))
-			if err != nil && !errors.Is(err, storage.ErrNotFound) {
-				return nil, err
-			}
-			item.delivered = status == storage.DeliveryPayloadAcked
+		entry := details[msg.MsgID]
+		item := card{Message: msg, files: entry.Attachments, delivered: entry.Delivered}
+		if msg.ExtractedURLsJSON != "" && msg.ExtractedURLsJSON != "[]" && msg.ExtractedURLsJSON != "null" {
+			_ = json.Unmarshal([]byte(msg.ExtractedURLsJSON), &item.links)
 		}
 		result = append(result, item)
 	}

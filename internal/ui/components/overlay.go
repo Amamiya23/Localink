@@ -153,8 +153,8 @@ func (l *Lightbox) Draw(c *ui.Context, actions PhotoActions) {
 	}
 	const headerHeight, footerHeight, statusHeight = 52, 54, 44
 	ui.Overlay(c, func() {
-		layer := ui.Column(c.Key("lightbox")).Absolute().Left(0).Top(0).Fill().Background(p.PreviewScrim).Modal().Label("图片预览").
-			Transition(dialogTransition).Padding(top, right+margin, bottom, left+margin).
+		layer := ui.Column(c.Key("lightbox")).Absolute().Left(0).Top(0).Fill().Background(p.BGApp).Modal().Label("图片预览").
+			Padding(top, right+margin, bottom, left+margin).
 			AlignItems(ui.Stretch).HandleInput(func(ev ui.InputEvent) bool {
 			switch ev.Kind {
 			case ui.InputScroll:

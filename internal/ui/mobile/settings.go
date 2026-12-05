@@ -8,23 +8,34 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"localink/internal/core/engine"
 	"localink/internal/ui/components"
 	"localink/internal/ui/desktop"
 	"localink/internal/ui/theme"
 )
 
 func (a *App) refreshSettings() {
+	if a.engine == nil {
+		return
+	}
 	a.settingsSeq++
 	revision := a.settingsSeq
+	loadStats := a.page == settingsScreen
 	a.work("读取设置", func() error {
 		settings, err := a.engine.Settings()
 		if err != nil {
 			return err
 		}
-		stats, err := a.engine.StorageStats()
+		var stats engine.StorageStats
+		if loadStats {
+			stats, err = a.engine.StorageStats()
+		}
 		a.post(func() {
 			if revision == a.settingsSeq {
-				a.settings, a.stats = settings, stats
+				a.settings = settings
+				if loadStats && err == nil {
+					a.stats = stats
+				}
 			}
 		})
 		return err

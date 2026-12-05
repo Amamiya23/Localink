@@ -152,7 +152,7 @@ func (m *Manager) serveBlob(ctx context.Context, w http.ResponseWriter, a *activ
 		}
 	}
 	hash := blake3.New()
-	n, err := m.stream(ctx, a, io.MultiWriter(w, hash), io.LimitReader(source.reader, size))
+	n, err := m.stream(ctx, a, io.MultiWriter(w, hash), source.reader, size)
 	if err != nil || n != size {
 		return fmt.Errorf("stream source: %w", errors.Join(err, io.ErrUnexpectedEOF))
 	}
@@ -187,8 +187,9 @@ func validDigest(s string) bool {
 	return err == nil
 }
 
-func (m *Manager) stream(ctx context.Context, a *active, dst io.Writer, src io.Reader) (int64, error) {
-	buf := make([]byte, ChunkSize)
+func (m *Manager) stream(ctx context.Context, a *active, dst io.Writer, src io.Reader, limit int64) (int64, error) {
+	buf := make([]byte, max(1, min(ChunkSize, limit)))
+	src = io.LimitReader(src, limit)
 	var total int64
 	for ctx.Err() == nil {
 		n, readErr := src.Read(buf)

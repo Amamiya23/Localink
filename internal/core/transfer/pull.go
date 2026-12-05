@@ -203,7 +203,7 @@ func (m *Manager) pullOnce(ctx context.Context, a *active, att storage.Attachmen
 	}
 	defer target.abort()
 	hash := blake3.New()
-	n, err := m.stream(ctx, a, io.MultiWriter(target, hash), io.LimitReader(res.Body, expected+1))
+	n, err := m.stream(ctx, a, io.MultiWriter(target, hash), res.Body, expected+1)
 	if err != nil {
 		return err
 	}

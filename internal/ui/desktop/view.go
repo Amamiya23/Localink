@@ -26,8 +26,7 @@ func (a *App) view(c *ui.Context) {
 		a.feed().updateQuietHover(c)
 	}
 	root := ui.Row(c).Fill().Background(p.BGApp).AlignItems(ui.Stretch)
-	modalOpen := a.modalOpen()
-	a.modalBlur = components.ModalBackdrop(c, root, p, modalOpen)
+	a.modalBlur = components.ModalBackdrop(c, root, p, a.pair != nil || a.modal != nil || a.incoming != nil)
 	if paths := root.DroppedFiles(); len(paths) > 0 {
 		a.drop(paths)
 	}

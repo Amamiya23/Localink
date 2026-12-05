@@ -23,7 +23,7 @@ type Palette struct {
 	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus ui.Color
 	GreenSolid, GreenBG, GreenText                               ui.Color
 	AmberBG, AmberText, AmberSolid, RedBG, RedText               ui.Color
-	DockBG, Scrim, PreviewScrim                                  ui.Color
+	DockBG, Scrim                                                ui.Color
 	widgets                                                      *ui.Theme
 }
 
@@ -54,7 +54,7 @@ var dark = (Palette{
 	BlueText: ui.Hex("#70b8ff"), BlueInk: ui.Hex("#c2e6ff"), BlueFocus: ui.Hex("#2870bd"),
 	GreenSolid: ui.Hex("#30a46c"), GreenBG: ui.Hex("#132d21"), GreenText: ui.Hex("#3dd68c"),
 	AmberBG: ui.Hex("#302008"), AmberText: ui.Hex("#ffca16"), AmberSolid: ui.Hex("#ffc53d"), RedBG: ui.Hex("#3b1219"), RedText: ui.Hex("#ff9592"),
-	DockBG: ui.Hex("#18191be6"), Scrim: ui.Hex("#11111399"), PreviewScrim: ui.Hex("#111113db"),
+	DockBG: ui.Hex("#18191be6"), Scrim: ui.Hex("#11111399"),
 }).withWidgets(ui.DarkTheme())
 
 func Resolve(mode string, systemDark bool) Palette {

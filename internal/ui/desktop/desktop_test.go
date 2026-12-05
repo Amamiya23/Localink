@@ -382,8 +382,8 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 		t.Fatal("folded image could not be reached")
 	}
 	v.Advance(200 * time.Millisecond)
-	if !a.modalBlur {
-		t.Fatal("lightbox did not blur the desktop")
+	if a.modalBlur {
+		t.Fatal("opaque lightbox blurred the desktop")
 	}
 	v.Wheel(455, 300, 0, -120)
 	if a.preview.Zoom <= 1 {
@@ -425,7 +425,7 @@ func TestDesktopGalleryLoadsLocalImageAtDisplayResolution(t *testing.T) {
 	if bitmap == nil {
 		t.Fatal("local image was not loaded")
 	}
-	if w, h := ui.ImageSize(bitmap); w != 1280 || h != 640 {
+	if w, h := ui.ImageSize(bitmap); w != 480 || h != 240 {
 		t.Fatalf("gallery image dimensions = %v × %v", w, h)
 	}
 }

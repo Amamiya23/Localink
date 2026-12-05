@@ -17,6 +17,7 @@ import (
 	"localink/internal/core/engine"
 	"localink/internal/core/identity"
 	"localink/internal/core/mobilebridge"
+	"localink/internal/memtrace"
 	"localink/internal/ui/desktop"
 	"localink/internal/ui/mobile"
 	"localink/native/android"
@@ -33,12 +34,13 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("localink", flag.ContinueOnError)
 	var opts engine.Options
-	var name string
+	var name, memoryTracePath string
 	var mobilePreview bool
 	flags.StringVar(&opts.UserDataDir, "data-dir", "", "use an isolated Localink profile directory")
 	flags.IntVar(&opts.PreferredPort, "port", 0, "preferred listening port")
 	flags.StringVar(&name, "name", "", "local device display name")
 	flags.BoolVar(&mobilePreview, "mobile-preview", false, "open an isolated mobile layout preview")
+	flags.StringVar(&memoryTracePath, "memory-trace", "", "record memory samples to a new JSONL file")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -47,6 +49,13 @@ func run(args []string) error {
 	}
 	if opts.PreferredPort < 0 || opts.PreferredPort > 65535 {
 		return fmt.Errorf("port must be between 0 and 65535")
+	}
+	if memoryTracePath != "" {
+		stop, err := memtrace.Start(memoryTracePath)
+		if err != nil {
+			return fmt.Errorf("start memory trace: %w", err)
+		}
+		defer stop()
 	}
 	opts.DeviceType = "desktop"
 	mygo.App.SetName(desktop.Name)
@@ -168,6 +177,7 @@ func run(args []string) error {
 		}
 	}
 	mygo.App.WhenReady(func() {
+		memtrace.Record("runtime-ready", 0, 0)
 		ctx := context.Background()
 		if runtime.GOOS == "android" {
 			if err := android.AcquireMulticast(ctx); err != nil {
@@ -175,6 +185,7 @@ func run(args []string) error {
 			}
 		}
 		startErr = e.Start(ctx)
+		memtrace.Record("engine-started", 0, 0)
 		if startErr == nil && name != "" {
 			startErr = e.SetSetting(ctx, "device.display_name", name)
 		}
@@ -184,6 +195,7 @@ func run(args []string) error {
 			return
 		}
 		app.Open(instanceID)
+		memtrace.Record("app-opened", 0, 0)
 		ready = true
 		if pendingShare {
 			app.Show()

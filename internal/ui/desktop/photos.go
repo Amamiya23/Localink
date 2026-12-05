@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp"
 	"localink/internal/core/storage"
+	"localink/internal/memtrace"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
 )
@@ -41,7 +42,7 @@ func (a *App) gallery(c *ui.Context, p theme.Palette, item card, width float32, 
 			}
 			b.PopoverMenu(components.Actions(a.photoActions(item, index)), components.MenuMotion(p))
 			img := a.galleryImage(b, att)
-			imageWidth, imageHeight := components.PhotoSize(att, img, max(0, width-28), 240)
+			imageWidth, imageHeight := components.PhotoSize(att, img, max(0, width-28), components.GalleryPhotoHeight)
 			b.Size(imageWidth, imageHeight).Shrink(0)
 			if img != nil {
 				b.Draw(func(painter *ui.Painter, r ui.Rect) {
@@ -92,22 +93,7 @@ func (a *App) galleryImage(e ui.Element, att storage.Attachment) *ui.Bitmap {
 	if !state.scheduled {
 		state.scheduled = true
 		a.run(func() {
-			var img *ui.Bitmap
-			if att.ThumbHash != "" && a.engine != nil {
-				if data, err := a.engine.Thumbnail(att.ThumbHash); err == nil {
-					img, _ = ui.DecodeBitmap(data)
-				}
-			}
-			if available(att) {
-				if data, err := os.ReadFile(att.Local.Locator); err == nil {
-					if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil &&
-						cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= (32<<20)/cfg.Height {
-						if original, err := ui.DecodeBitmapScaled(data, 1280); err == nil {
-							img = original
-						}
-					}
-				}
-			}
+			img := a.loadGalleryBitmap(att)
 			if img != nil {
 				a.main(func() {
 					if state.id == att.AttID && state.hash == att.ThumbHash && state.locator == att.Local.Locator && state.localState == att.Local.State {
@@ -119,6 +105,53 @@ func (a *App) galleryImage(e ui.Element, att storage.Attachment) *ui.Bitmap {
 		})
 	}
 	return state.image
+}
+
+func (a *App) loadGalleryBitmap(att storage.Attachment) *ui.Bitmap {
+	cached := a.galleryThumbnail(att.ThumbHash)
+	if !available(att) {
+		return cached
+	}
+	var orientation uint16
+	if att.MIMEType == "image/jpeg" {
+		orientation = jpegOrientation(att.Local.Locator)
+	}
+	if cached != nil && orientation <= 1 {
+		width, height := ui.ImageSize(cached)
+		memtrace.Record("gallery-thumbnail-hit", int(width), int(height))
+		return cached
+	}
+	if local := a.localGalleryPhoto(att.Local.Locator, orientation); local != nil {
+		return local
+	}
+	return cached
+}
+
+func (a *App) localGalleryPhoto(path string, orientation uint16) *ui.Bitmap {
+	a.photoDecode.Lock()
+	defer a.photoDecode.Unlock()
+	if a.ctx.Err() != nil {
+		return nil
+	}
+	memtrace.Record("gallery-original-start", 0, 0)
+	defer memtrace.Record("gallery-original-end", 0, 0)
+	img, err := loadPhoto(path)
+	if err != nil {
+		return nil
+	}
+	return ui.NewBitmap(orientPhoto(components.ScalePhoto(img, components.GalleryBitmapEdge), orientation))
+}
+
+func (a *App) galleryThumbnail(hash string) *ui.Bitmap {
+	if hash == "" || a.engine == nil {
+		return nil
+	}
+	data, err := a.engine.Thumbnail(hash)
+	if err != nil {
+		return nil
+	}
+	img, _ := ui.DecodeBitmapScaled(data, components.GalleryBitmapEdge)
+	return img
 }
 
 func (a *App) photoActions(item card, index int) []components.Action {
@@ -163,6 +196,9 @@ func (a *App) previewFile(photo components.Photo) storage.Attachment {
 
 func (a *App) drawPreview(c *ui.Context) {
 	if !a.preview.Active() {
+		if a.previewKey != "" {
+			memtrace.Record("preview-closed", 0, 0)
+		}
 		a.previewPhoto, a.previewFiles, a.previewKey = components.PhotoFrame{}, nil, ""
 		return
 	}
@@ -192,13 +228,11 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 		a.run(func() {
 			frame := components.PhotoFrame{}
 			if available(att) {
-				if photo, err := loadPhoto(att.Local.Locator); err == nil {
-					frame.Bitmap = ui.NewBitmap(photo)
-				}
+				frame.Bitmap = a.localPreviewPhoto(att.Local.Locator)
 			}
 			if frame.Bitmap == nil {
 				frame.Status = "图片预览不可用"
-				if att.ThumbHash != "" {
+				if att.ThumbHash != "" && a.engine != nil {
 					if data, err := a.engine.Thumbnail(att.ThumbHash); err == nil {
 						if bitmap, err := ui.DecodeBitmap(data); err == nil {
 							frame = components.PhotoFrame{Bitmap: bitmap, Status: "缩略图"}
@@ -209,12 +243,36 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 			a.main(func() {
 				if a.previewKey == key && a.preview.Active() {
 					a.previewPhoto = frame
+					memtrace.Record("preview-published", 0, 0)
 					a.invalidate()
 				}
 			})
 		})
 	}
 	return a.previewPhoto
+}
+
+func (a *App) localPreviewPhoto(path string) *ui.Bitmap {
+	a.photoDecode.Lock()
+	defer a.photoDecode.Unlock()
+	if a.ctx.Err() != nil {
+		return nil
+	}
+	memtrace.Record("preview-decode-start", 0, 0)
+	img, err := loadPhoto(path)
+	if err != nil {
+		return nil
+	}
+	bounds := img.Bounds()
+	memtrace.Record("preview-decoded", bounds.Dx(), bounds.Dy())
+	bitmap := components.PhotoBitmap(img, components.PreviewBitmapEdge)
+	width, height := ui.ImageSize(bitmap)
+	memtrace.Record("preview-bitmap", int(width), int(height))
+	return bitmap
+}
+
+func validPhotoSize(cfg image.Config) bool {
+	return cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= (32<<20)/cfg.Height
 }
 
 func loadPhoto(path string) (image.Image, error) {
@@ -227,8 +285,7 @@ func loadPhoto(path string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	const maxPixels = 32 * 1024 * 1024
-	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxPixels/cfg.Height {
+	if !validPhotoSize(cfg) {
 		return nil, errors.New("图片尺寸超出原图预览上限")
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {

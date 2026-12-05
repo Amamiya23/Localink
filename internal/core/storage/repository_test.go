@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -85,6 +86,97 @@ func TestAttachmentAndOutboxRepository(t *testing.T) {
 	if status, err := d.GetMessageDeliveryStatus(ctx, "file", conv.PeerDeviceID); err != nil || status != DeliveryPayloadAcked {
 		t.Fatalf("acknowledged delivery regressed: %s, %v", status, err)
 	}
+}
+
+func seedMessageDetails(t testing.TB, count int) (*DB, []Message) {
+	t.Helper()
+	d := openTestDB(t)
+	peers := [2]Conversation{
+		testConversation(t, d, "desktop", TrustTrusted, ConversationTrusted),
+		testConversation(t, d, "phone", TrustTrusted, ConversationTrusted),
+	}
+	messages := make([]Message, 0, count)
+	for i := range count {
+		id := fmt.Sprintf("message-%03d", i)
+		peer := peers[i%len(peers)]
+		msg := Message{MsgID: id, ConvID: peer.ConvID, OriginDeviceID: "self", OriginSeq: int64(i + 1),
+			HLCTS: id, MsgType: MessageText, TextContent: "text"}
+		if i%4 == 3 {
+			msg.OriginDeviceID = peer.PeerDeviceID
+		}
+		var files []Attachment
+		if i%2 == 0 {
+			msg.MsgType = MessageMediaGroup
+			files = []Attachment{
+				{AttID: id + "-z", SortOrder: 1, FileName: "second.png", MIMEType: "image/png"},
+				{AttID: id + "-a", SortOrder: 0, FileName: "first.png", MIMEType: "image/png"},
+			}
+		}
+		insertTestMessage(t, d, msg, files...)
+		if i%4 != 1 {
+			target := peer.PeerDeviceID
+			if i%4 == 2 {
+				target = peers[(i+1)%len(peers)].PeerDeviceID
+			}
+			if err := d.EnqueueOutbox(t.Context(), id, id, target, 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.MarkPayloadAcked(t.Context(), id, 2); err != nil {
+				t.Fatal(err)
+			}
+		}
+		messages = append(messages, msg)
+	}
+	return d, messages
+}
+
+func TestLoadMessageDetailsAcrossBatches(t *testing.T) {
+	d, messages := seedMessageDetails(t, 131)
+	details, err := d.LoadMessageDetails(t.Context(), messages, "self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, msg := range messages {
+		entry := details[msg.MsgID]
+		if entry.Delivered != (i%4 == 0) {
+			t.Errorf("%s delivered = %t", msg.MsgID, entry.Delivered)
+		}
+		if i%2 == 0 {
+			if len(entry.Attachments) != 2 || entry.Attachments[0].AttID != msg.MsgID+"-a" || entry.Attachments[1].AttID != msg.MsgID+"-z" {
+				t.Errorf("%s attachments = %+v", msg.MsgID, entry.Attachments)
+			}
+		} else if len(entry.Attachments) != 0 {
+			t.Errorf("%s has unexpected attachments: %+v", msg.MsgID, entry.Attachments)
+		}
+	}
+}
+
+func BenchmarkMessageDetails(b *testing.B) {
+	d, messages := seedMessageDetails(b, 60)
+	b.Run("per-message", func(b *testing.B) {
+		for b.Loop() {
+			for _, msg := range messages {
+				if msg.MsgType != MessageText {
+					if _, err := d.ListAttachmentsByMessage(b.Context(), msg.MsgID); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if msg.OriginDeviceID == "self" {
+					peer := msg.ConvID[len("peer_"):]
+					if _, err := d.GetMessageDeliveryStatus(b.Context(), msg.MsgID, peer); err != nil && !errors.Is(err, ErrNotFound) {
+						b.Fatal(err)
+					}
+				}
+			}
+		}
+	})
+	b.Run("batch", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := d.LoadMessageDetails(b.Context(), messages, "self"); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
 
 func TestSettingsDefaultsAndOverrides(t *testing.T) {

@@ -28,7 +28,7 @@ func (a *App) view(c *ui.Context) {
 	_, _, bottom, _ := c.SafeArea()
 	if a.window != nil {
 		style := mygo.BarStyleDark
-		if widgets.Dark || a.preview.Active() || a.previewBars {
+		if widgets.Dark || a.preview.Active() {
 			style = mygo.BarStyleLight
 		}
 		if style != a.barStyle {
@@ -37,8 +37,7 @@ func (a *App) view(c *ui.Context) {
 		}
 	}
 	root := ui.Column(c).Fill().AlignItems(ui.Stretch).Padding(6, 16, 8)
-	a.modalBlur = components.ModalBackdrop(c, root, p, a.quick || a.picker || a.modal != nil || a.pairPending != nil || a.preview.Active())
-	a.previewBars = (a.preview.Active() || a.previewBars) && a.modalBlur
+	a.modalBlur = components.ModalBackdrop(c, root, p, a.quick || a.picker || a.modal != nil || a.pairPending != nil)
 	root.Children(func() {
 		cc := c.Key(a.page)
 		switch a.page {

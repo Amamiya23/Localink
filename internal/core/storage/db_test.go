@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-func openTestDB(t *testing.T) *DB {
+func openTestDB(t testing.TB) *DB {
 	t.Helper()
 	d, err := OpenPath(t.Context(), filepath.Join(t.TempDir(), "localink.db"))
 	if err != nil {
@@ -84,7 +84,7 @@ func TestSQLiteCloseReopen(t *testing.T) {
 	}
 }
 
-func testConversation(t *testing.T, d *DB, deviceID string, trust TrustLevel, kind ConversationType) Conversation {
+func testConversation(t testing.TB, d *DB, deviceID string, trust TrustLevel, kind ConversationType) Conversation {
 	t.Helper()
 	err := d.UpsertDevice(t.Context(), Device{
 		DeviceID: deviceID, DisplayName: "Peer " + deviceID, DeviceType: "desktop", PublicKeySPKI: []byte(deviceID),
@@ -100,7 +100,7 @@ func testConversation(t *testing.T, d *DB, deviceID string, trust TrustLevel, ki
 	return conv
 }
 
-func insertTestMessage(t *testing.T, d *DB, msg Message, attachments ...Attachment) {
+func insertTestMessage(t testing.TB, d *DB, msg Message, attachments ...Attachment) {
 	t.Helper()
 	if ok, err := d.InsertMessageWithAttachments(t.Context(), msg, attachments); err != nil || !ok {
 		t.Fatalf("insert %q: inserted=%v, error=%v", msg.MsgID, ok, err)

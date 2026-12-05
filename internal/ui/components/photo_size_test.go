@@ -23,3 +23,27 @@ func TestPhotoSizePreservesImageProportions(t *testing.T) {
 		t.Fatalf("image without metadata rendered as %fx%f", w, h)
 	}
 }
+
+func TestPhotoBitmapBounds(t *testing.T) {
+	for _, sizes := range [][4]int{{4000, 3000, 2048, 1536}, {3000, 4000, 1536, 2048}, {200, 100, 200, 100}} {
+		img := image.NewYCbCr(image.Rect(0, 0, sizes[0], sizes[1]), image.YCbCrSubsampleRatio420)
+		w, h := ui.ImageSize(PhotoBitmap(img, PreviewBitmapEdge))
+		if w != float32(sizes[2]) || h != float32(sizes[3]) {
+			t.Errorf("preview of %dx%d is %gx%g, want %dx%d", sizes[0], sizes[1], w, h, sizes[2], sizes[3])
+		}
+	}
+}
+
+func BenchmarkPreviewBitmap(b *testing.B) {
+	img := image.NewYCbCr(image.Rect(0, 0, 4000, 3000), image.YCbCrSubsampleRatio420)
+	b.Run("original", func(b *testing.B) {
+		for b.Loop() {
+			ui.NewBitmap(img)
+		}
+	})
+	b.Run("scaled", func(b *testing.B) {
+		for b.Loop() {
+			PhotoBitmap(img, PreviewBitmapEdge)
+		}
+	})
+}

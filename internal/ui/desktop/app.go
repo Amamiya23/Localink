@@ -9,6 +9,7 @@ import (
 	"log"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -69,6 +70,7 @@ type App struct {
 	previewFiles     []storage.Attachment
 	previewPhoto     components.PhotoFrame
 	previewKey       string
+	photoDecode      sync.Mutex
 	toast            components.Toast
 	clipboardWrite   func(transfer.Data) error
 	devicesRevision  uint64

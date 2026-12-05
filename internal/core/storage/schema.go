@@ -89,6 +89,7 @@ var schema = []sqlite.Statement{
 		updated_at INTEGER NOT NULL
 	)`},
 	{SQL: `CREATE INDEX IF NOT EXISTS idx_outbox_target ON delivery_outbox(target_device_id, delivery_status)`},
+	{SQL: `CREATE INDEX IF NOT EXISTS idx_outbox_target_message ON delivery_outbox(target_device_id, msg_id)`},
 	{SQL: `CREATE TABLE IF NOT EXISTS payload_receipts (
 		outbox_id TEXT NOT NULL REFERENCES delivery_outbox(outbox_id) ON DELETE CASCADE,
 		att_id TEXT NOT NULL REFERENCES attachments(att_id) ON DELETE CASCADE,

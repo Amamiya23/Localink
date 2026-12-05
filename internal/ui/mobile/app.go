@@ -40,6 +40,7 @@ type feedCard struct {
 	storage.Message
 	files     []storage.Attachment
 	delivered bool
+	links     []string
 }
 
 type App struct {
@@ -110,7 +111,6 @@ type App struct {
 	modalBlur     bool
 	toast         components.Toast
 	preview       components.Lightbox
-	previewBars   bool
 	barStyle      mygo.BarStyle
 	photos        map[string]storage.Attachment
 	thumbRevision uint64
@@ -228,7 +228,7 @@ func (a *App) work(label string, fn func() error) {
 }
 
 func (a *App) onEvents(events []engine.Event) {
-	refresh, pair, progress := false, false, false
+	var devices, feed, settings, stats, pair, progress, read bool
 	for _, event := range events {
 		switch event.Type {
 		case engine.EventPairRequest, engine.EventPairing, engine.EventNearby:
@@ -237,17 +237,22 @@ func (a *App) onEvents(events []engine.Event) {
 			progress = true
 			delete(a.failed, event.AttID)
 		case engine.EventTransferDone:
-			progress, refresh = true, true
+			progress, feed, stats = true, true, true
 			a.failed[event.AttID] = event.Err != nil
 		case engine.EventMessages:
 			// MarkConversationRead also emits EventMessages, without a message ID.
-			if a.page == chatScreen && event.PeerID == a.peer && event.MsgID != "" {
-				peer := a.peer
-				a.work("更新未读消息", func() error { return a.engine.MarkConversationRead(a.ctx, "peer_"+peer) })
-			}
-			refresh = true
-		case engine.EventAttachment, engine.EventDelivery, engine.EventDevices, engine.EventOnline, engine.EventSettings:
-			refresh = true
+			read = read || a.page == chatScreen && event.PeerID == a.peer && event.MsgID != ""
+			devices, feed, stats = true, true, true
+		case engine.EventAttachment:
+			devices, feed, stats = true, true, true
+		case engine.EventDelivery:
+			feed, stats = true, true
+		case engine.EventDevices:
+			devices, feed = true, true
+		case engine.EventOnline:
+			devices = true
+		case engine.EventSettings:
+			settings = true
 		case engine.EventError:
 			log.Printf("Localink mobile: %v", event.Err)
 		}
@@ -255,8 +260,18 @@ func (a *App) onEvents(events []engine.Event) {
 	if pair {
 		a.syncPair()
 	}
-	if refresh {
-		a.refresh()
+	if read {
+		peer := a.peer
+		a.work("更新未读消息", func() error { return a.engine.MarkConversationRead(a.ctx, "peer_"+peer) })
+	}
+	if devices {
+		a.refreshDevices()
+	}
+	if settings || stats && a.page == settingsScreen {
+		a.refreshSettings()
+	}
+	if feed {
+		a.refreshFeed()
 	}
 	if progress {
 		a.active = make(map[string]blob.ActiveTransfer)
@@ -273,6 +288,12 @@ func setting[T any](a *App, key string) T {
 }
 
 func (a *App) refresh() {
+	a.refreshDevices()
+	a.refreshSettings()
+	a.refreshFeed()
+}
+
+func (a *App) refreshDevices() {
 	if a.engine == nil {
 		return
 	}
@@ -314,8 +335,6 @@ func (a *App) refresh() {
 		})
 		return nil
 	})
-	a.refreshSettings()
-	a.refreshFeed()
 }
 
 func (a *App) refreshFeed() {
@@ -355,18 +374,21 @@ func (a *App) refreshFeed() {
 		if page == chatScreen && query == "" {
 			slices.Reverse(messages)
 		}
-		cards := make([]feedCard, 0, len(messages))
-		for _, msg := range messages {
-			files, filesErr := a.engine.ListAttachments(a.ctx, msg.MsgID)
-			if filesErr != nil {
-				err = filesErr
-				break
+		var cards []feedCard
+		if err == nil {
+			var details map[string]storage.MessageDetails
+			details, err = a.engine.LoadMessageDetails(a.ctx, messages, a.self)
+			if err == nil {
+				cards = make([]feedCard, 0, len(messages))
+				for _, msg := range messages {
+					entry := details[msg.MsgID]
+					card := feedCard{Message: msg, files: entry.Attachments, delivered: entry.Delivered}
+					if msg.TextContent != "" && msg.ExtractedURLsJSON != "" && msg.ExtractedURLsJSON != "[]" && msg.ExtractedURLsJSON != "null" {
+						_ = json.Unmarshal([]byte(msg.ExtractedURLsJSON), &card.links)
+					}
+					cards = append(cards, card)
+				}
 			}
-			var status storage.DeliveryStatus
-			if msg.OriginDeviceID == a.self {
-				status, _ = a.engine.DeliveryStatus(a.ctx, msg.MsgID, peerOf(msg))
-			}
-			cards = append(cards, feedCard{Message: msg, files: files, delivered: status == storage.DeliveryPayloadAcked})
 		}
 		a.post(func() {
 			if seq != a.feedSeq {
@@ -417,6 +439,9 @@ func (a *App) navigate(page screen) {
 	a.jumpMsgID = ""
 	a.list, a.scroll = ui.ListState{}, ui.ScrollState{}
 	a.lastY, a.quietUntil, a.quiet = 0, time.Time{}, false
+	if page == settingsScreen {
+		a.refreshSettings()
+	}
 	a.refreshFeed()
 }
 

@@ -264,8 +264,8 @@ func TestMobileChatDoesNotMarkReadEventsAgain(t *testing.T) {
 
 func TestMobileStorageSegmentsAndThreshold(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
-	a.stats = engine.StorageStats{DownloadedBytes: 120 << 20, ThumbnailBytes: 30 << 20, StagingBytes: 50 << 20}
 	a.navigate(settingsScreen)
+	a.stats = engine.StorageStats{DownloadedBytes: 120 << 20, ThumbnailBytes: 30 << 20, StagingBytes: 50 << 20}
 	v := ui.NewTester(a.view, 390, 844)
 	bar := visible(t, v, "已下载文件、缩略图、临时暂存占比")
 	if bar.W < 200 {

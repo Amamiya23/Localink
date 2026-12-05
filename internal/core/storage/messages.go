@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,6 +31,60 @@ type Message struct {
 	LocalHidden       bool
 	CreatedAt         int64
 }
+
+type MessageDetails struct {
+	Attachments []Attachment
+	Delivered   bool
+}
+
+// LoadMessageDetails fills the attachment and delivery fields for an already selected page.
+func (d *DB) LoadMessageDetails(ctx context.Context, messages []Message, localID string) (map[string]MessageDetails, error) {
+	const batchSize = 128
+	details := make(map[string]MessageDetails)
+	for batch := range slices.Chunk(messages, batchSize) {
+		attachmentIDs := make([]any, 0, len(batch))
+		outgoingIDs := make([]any, 0, len(batch))
+		for _, msg := range batch {
+			if msg.MsgType != MessageText {
+				attachmentIDs = append(attachmentIDs, msg.MsgID)
+			}
+			if msg.OriginDeviceID == localID {
+				outgoingIDs = append(outgoingIDs, msg.MsgID)
+			}
+		}
+		if len(attachmentIDs) > 0 {
+			rows, err := d.conn.Query(ctx, `SELECT `+attachmentColumns+` FROM attachments
+				WHERE msg_id IN (`+messagePlaceholders(len(attachmentIDs))+`) ORDER BY msg_id, sort_order, att_id`, attachmentIDs...)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows.Values {
+				attachment := decodeAttachment(row)
+				entry := details[attachment.MsgID]
+				entry.Attachments = append(entry.Attachments, attachment)
+				details[attachment.MsgID] = entry
+			}
+		}
+		if len(outgoingIDs) > 0 {
+			rows, err := d.conn.Query(ctx, `SELECT m.msg_id FROM messages m
+				JOIN conversations c ON c.conv_id = m.conv_id
+				JOIN delivery_outbox o ON o.target_device_id = c.peer_device_id AND o.msg_id = m.msg_id
+				WHERE m.msg_id IN (`+messagePlaceholders(len(outgoingIDs))+`) AND o.delivery_status = 'payload_acked'`, outgoingIDs...)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows.Values {
+				id := row[0].(string)
+				entry := details[id]
+				entry.Delivered = true
+				details[id] = entry
+			}
+		}
+	}
+	return details, nil
+}
+
+func messagePlaceholders(count int) string { return strings.Repeat("?,", count-1) + "?" }
 
 const messageColumns = `m.msg_id, m.conv_id, m.origin_device_id, m.origin_seq, m.hlc_ts, m.msg_type,
 	m.text_content, m.extracted_urls_json, m.extracted_otp, m.local_hidden, m.created_at`

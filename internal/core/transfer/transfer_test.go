@@ -35,6 +35,20 @@ type fixture struct {
 	sendAtt, receiveAtt []storage.Attachment
 }
 
+func TestStreamReadsWithinLimit(t *testing.T) {
+	for _, limit := range []int64{0, 3, 4} {
+		t.Run(strconv.FormatInt(limit, 10), func(t *testing.T) {
+			src := bytes.NewBufferString("abcd")
+			var dst bytes.Buffer
+			m := &Manager{}
+			n, err := m.stream(t.Context(), &active{}, &dst, src, limit)
+			if err != nil || n != limit || dst.String() != "abcd"[:limit] {
+				t.Fatalf("streamed %d bytes (%q), err = %v", n, dst.String(), err)
+			}
+		})
+	}
+}
+
 func newFixture(t *testing.T, size, count int) *fixture {
 	t.Helper()
 	f := &fixture{ctx: t.Context(), dir: t.TempDir(), data: bytes.Repeat([]byte{0x52}, size)}
