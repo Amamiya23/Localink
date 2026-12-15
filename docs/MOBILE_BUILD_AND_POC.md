@@ -4,14 +4,12 @@ Go 模块固定 MyGo v1.0.0-beta.13。各平台的 `mygo-plugin.json` 位于 Go 
 
 ## Android
 
-安装 Android Studio、JDK 21、Android SDK Platform 36、Build Tools 和 NDK 28.2.13676358。用设备授权 USB 调试。以下命令从仓库根目录运行。
+Android 打包默认交付精简版 APK（2026-12-15 真机验收通过）。默认使用 ARM64 并压缩原生库，目标设备不支持 ARM64 时按设备 ABI 选择单架构。需要通用包时显式指定 `-Arch universal`。
 
-```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
-mygo doctor
-mygo build -platform android
-adb devices -l
-adb install -r dist/android/localink-0.1.0.apk
+在 Windows 上安装 PowerShell 7、Android Studio、JDK 21、Android SDK Platform 36、Build Tools 和 NDK 28.2.13676358。从仓库根目录运行以下命令。
+
+```powershell
+pwsh -NoProfile -File scripts/build-android.ps1
 ```
 
 APK 的实际路径以 MyGo 输出为准。若安装时报签名不一致，使用同一签名重新构建，或在可丢弃数据的测试机上卸载旧包。包名为 `app.localink.desktop`，最低 API 29，以使用 MediaStore 的 pending 写入。Android 13 及具备 Photo Picker 系统扩展的设备使用系统 Photo Picker，较早系统使用 SAF 选择图片和视频。提供器授予持久读权限时直接保留 `content://` 引用。只有临时读权限时，发送会将文件复制到应用管理的暂存目录。SAF 持久引用受 400 条历史安全线治理。
@@ -23,54 +21,17 @@ Windows 上构建并覆盖安装 Android APK 的常见坑与一步到位流程�
 3. **避免覆盖安装报签名冲突**：MyGo 默认构建可能生成临时 debug 密钥，覆盖手机已有安装时触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。若需保留手机上的配对与聊天数据，构建完成后用 `apksigner` 按本机 `~/.android/debug.keystore`（alias `androiddebugkey`，密码 `android`）重签再执行 `adb install -r`。
 4. **多设备 / 离线条目**：`adb devices -l` 若同时出现 `offline` 记录与在线无线调试设备，必须传 `-s <serial>` 指定目标设备。
 
-以下命令从仓库根目录运行，输出到 `build/dev-android/android/localink-0.1.0.apk` 并重签后覆盖安装：
+[Windows 测试包脚本](../scripts/build-android.ps1) 已处理上述 JDK、SQLite 路径和调试签名问题，并验证 APK 签名。安装时 Android 会另存解压后的原生库，如优先减少安装后占用，可加 `-Uncompressed`。脚本不自动安装，不改变常规 MyGo 构建或正式发布配置。
+
+需要安装时，先确认设备 ABI，再用对应 APK 覆盖安装。
 
 ```powershell
-$env:CGO_ENABLED = '0'
-$studioJbr = 'C:\Program Files\Android\Android Studio\jbr'
-if (Test-Path $studioJbr) {
-    $env:JAVA_HOME = $studioJbr
-    $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-}
-$repo = (Get-Location).Path
-$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-$tempWork = Join-Path $tempRoot ('localink-mygo-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tempWork | Out-Null
-$previousGoWork = $env:GOWORK
-try {
-    $copy = Join-Path $tempWork 'mygo'
-    Copy-Item -LiteralPath (Join-Path (go env GOMODCACHE) 'github.com/egoist/mygo@v1.0.0-beta.13') -Destination $copy -Recurse
-    $gradle = Join-Path $copy 'plugins/sqlite/internal/sqlitecore/kotlin/build.gradle.kts'
-    (Get-Item -LiteralPath $gradle).IsReadOnly = $false
-    $path = 'layout.buildDirectory.dir("sqlite").get().asFile.path'
-    [IO.File]::WriteAllText($gradle, [IO.File]::ReadAllText($gradle).Replace($path, ($path + ".replace('\\','/')")))
-    Push-Location -LiteralPath $tempWork
-    try {
-        go work init $repo $copy
-        if ($LASTEXITCODE -ne 0) { throw 'go work init failed' }
-    } finally { Pop-Location }
-    $env:GOWORK = Join-Path $tempWork 'go.work'
-    go run github.com/egoist/mygo/cmd/mygo build -platform android -o build/dev-android
-    if ($LASTEXITCODE -ne 0) { throw 'Android build failed' }
-} finally {
-    $env:GOWORK = $previousGoWork
-    $resolved = (Resolve-Path -LiteralPath $tempWork).Path
-    if ([IO.Path]::GetDirectoryName($resolved) -eq $tempRoot.TrimEnd('\') -and
-        [IO.Path]::GetFileName($resolved) -match '^localink-mygo-[0-9a-f]{32}$') {
-        Remove-Item -LiteralPath $resolved -Recurse -Force
-    }
-}
-
-$apk = 'build/dev-android/android/localink-0.1.0.apk'
-$keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
-$apksigner = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Android\Sdk\build-tools\*\apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
-if ($apksigner -and (Test-Path $keystore)) {
-    & $apksigner.FullName sign --ks $keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey $apk
-    if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }
-}
-# 若存在多条设备或 offline 记录，将 <serial> 替换为 `adb devices -l` 中状态为 device 的设备 ID
-# adb -s <serial> install -r $apk
+adb devices -l
+adb -s <serial> shell getprop ro.product.cpu.abilist
+adb -s <serial> install -r build/android-arm64/android/localink-0.1.0.apk
 ```
+
+按设备 ABI 选择 `-Arch arm64`（arm64-v8a）、`-Arch arm`（armeabi-v7a）或 `-Arch amd64`（x86_64）。跨架构分发可用 `-Arch universal`。不同构建分别输出至 `build/android-<架构>[-uncompressed]/android/`，以脚本打印的 APK 路径为准。
 
 在 Android 13 及以上的设置中允许 Localink 发通知，再观察前台服务进度。切到后台之前启动传输。Android 15 及以上对 `dataSync` 服务有平台时限。
 
