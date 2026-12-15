@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tag and extract release notes
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -er .version mygo.json)"
+          test "$GITHUB_REPOSITORY" = "$(jq -er .updates.github mygo.json)"
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '
+            { sub(/\r$/, "") }
+            /^## / { inside = ($0 == heading); next }
+            inside { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '^- .' "$RUNNER_TEMP/notes.md"
+      - name: Create or refresh the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            test "$draft" = true || { echo 'Release already published' >&2; exit 1; }
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+  build:
+    needs: draft
+    uses: ./.github/workflows/build.yml
+    with:
+      upload: true
+    secrets:
+      MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

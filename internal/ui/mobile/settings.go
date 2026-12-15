@@ -33,6 +33,7 @@ func (a *App) refreshSettings() {
 			if revision == a.settingsSeq {
 				a.settings = settings
 				a.settingsLoaded = revision
+					a.checkAndroidUpdate(false)
 				if loadStats && err == nil {
 					a.stats = stats
 				}
@@ -120,12 +121,14 @@ func (a *App) settingsView(p theme.Palette) {
 					a.updateDialog()
 				})
 				divider(p)
-				if desktop.ReleasesURL != "" {
-					actionRow(p, "Localink "+desktop.Version, "检查更新", func() string { return "检查更新" }, func() {
+				if a.updates != nil {
+					a.androidUpdateRows(p)
+				} else if desktop.ReleasesURL != "" {
+					actionRow(p, "Localink "+desktop.Version(), "检查更新", func() string { return "检查更新" }, func() {
 						a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
 					})
 				} else {
-					actionRow(p, "Localink", "", func() string { return desktop.Version }, nil)
+					actionRow(p, "Localink", "", desktop.Version, nil)
 				}
 				if desktop.License != "" {
 					divider(p)

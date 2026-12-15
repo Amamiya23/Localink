@@ -65,6 +65,7 @@ type App struct {
 	nearby          []discovery.Advertisement
 	settings        map[string]json.RawMessage
 	stats           engine.StorageStats
+	updates         *androidUpdates
 	deviceSeq       uint64
 	settingsSeq     uint64
 	devicesLoaded   uint64
@@ -141,6 +142,7 @@ func New(e *engine.Engine) *App {
 }
 
 func (a *App) Open(_ string) {
+	a.updates = newAndroidUpdates()
 	events, unsubscribe := a.engine.Subscribe()
 	if id, err := a.engine.Identity(); err == nil {
 		a.self = id.DeviceID
@@ -194,6 +196,7 @@ func (a *App) Show() {
 }
 
 func (a *App) Resume() {
+	a.checkAndroidUpdate(false)
 	a.consumeShares()
 	a.work("刷新连接", a.engine.OnForeground)
 }

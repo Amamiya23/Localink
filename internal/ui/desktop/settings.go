@@ -149,19 +149,18 @@ func (a *App) settingsView(p theme.Palette) {
 					if License != "" {
 						license = "开源协议 · " + License
 					}
-					components.SettingRow(p, "Localink "+Version, license, false, func() {
+					components.SettingRow(p, "Localink "+Version(), license, false, func() {
 						components.OutlinedButton(p, "连接信息", func() {
 							a.modal = func() {
 								components.ConnectionInfo(p, a.identity.DeviceID, a.engine.Port(), a.copyText, a.closeModal)
 							}
 							a.invalidate()
 						})
-						if ReleasesURL != "" {
-							components.OutlinedButton(p, "检查更新", func() {
-								a.fail("检查更新", mygo.Shell.OpenExternal(ReleasesURL))
-							})
-						}
+						a.checkUpdateButton(p)
 					})
+					if a.update.enabled {
+						a.toggle(p, autoUpdateKey, "自动检查更新", "通过 GitHub 检查新版本", false, nil)
+					}
 				})
 			})
 		})

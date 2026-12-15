@@ -59,7 +59,6 @@ func run(args []string) error {
 	}
 	opts.DeviceType = "desktop"
 	mygo.App.SetName(desktop.Name)
-	mygo.App.SetVersion(desktop.Version)
 	mobileUI := runtime.GOOS == "android" || runtime.GOOS == "ios"
 	if mobileUI || mobilePreview {
 		opts.DeviceType = "mobile"

@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,11 +26,13 @@ import (
 
 const (
 	Name          = "Localink"
-	Version       = "0.1.0"
 	allPage       = ""
 	settingsPage  = "settings"
 	frameInterval = 16 * time.Millisecond
 )
+
+// Packaged builds get their version from mygo.json.
+func Version() string { return cmp.Or(mygo.App.Version(), "dev") }
 
 type device struct {
 	storage.Device
@@ -77,6 +80,7 @@ type App struct {
 	photoDecode      sync.Mutex
 	galleryCache     galleryCache
 	toast            components.Toast
+	update           appUpdate
 	clipboardWrite   func(transfer.Data) error
 	openPath         func(string) error
 	devicesRevision  uint64
@@ -89,6 +93,7 @@ func New(e *engine.Engine) *App {
 	symbol, _ := ui.DecodeBitmap(assets.SymbolPNG)
 	return &App{
 		changed: ui.NewSignal(uint64(0)), settingsScroll: ui.NewScrollState(),
+		update: newAppUpdate(),
 		engine: e, ctx: ctx, cancel: cancel, symbol: symbol, trayID: "localink", canLaunchAtLogin: true,
 		run: func(fn func()) { go fn() }, post: func(fn func()) { mygo.RunOnMain(fn) },
 		feeds: make(map[string]*feedState), drafts: make(map[string]*draft),
@@ -159,6 +164,7 @@ func (a *App) Open(instanceID string) {
 	a.refreshDevices()
 	a.refreshFeed("")
 	a.syncIncomingPair()
+	a.startUpdateChecks()
 }
 
 func (a *App) Show() {
@@ -177,6 +183,11 @@ func (a *App) Show() {
 
 func (a *App) Close() {
 	a.cancel()
+	if a.update.timer != nil {
+		a.update.timer.Stop()
+		a.update.offResume()
+		a.update.timer = nil
+	}
 	a.cancelSearch()
 	if a.tray != nil {
 		a.tray.Destroy()

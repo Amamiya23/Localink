@@ -189,9 +189,10 @@ func TestSettingsDefaultsAndOverrides(t *testing.T) {
 	want := map[string]any{
 		"device.display_name": platform.DefaultDisplayName(), "ui.theme": "system",
 		"desktop.launch_at_login": false, "desktop.close_to_tray": true,
-		"desktop.sidebar_material": "system",
-		"storage.receive_dir":      platform.DefaultReceiveDir(), "storage.thumb_cache_limit_mb": 200,
+		"desktop.sidebar_material": "system", "desktop.auto_check_updates": true,
+		"storage.receive_dir": platform.DefaultReceiveDir(), "storage.thumb_cache_limit_mb": 200,
 		"storage.safety_valve_min_free_gb": 5, "storage.safety_valve_max_file_gb": 0,
+		"mobile.auto_check_updates":  true,
 		"mobile.media_save_to_album": true, "mobile.lazy_pull_threshold_mb": 20,
 		"network.stealth_mode": false, "network.stealth_allow_trusted_probe": false,
 		"network.prefer_physical_nic": true, "network.listen_port": 53318,

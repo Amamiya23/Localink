@@ -132,6 +132,8 @@ func (a *App) sidebar(p theme.Palette) {
 				ui.Image(a.symbol).Fit(ui.Contain).Style(style.Width(22), style.Height(22))
 			}
 			ui.Text(Name).Style(style.FontSize(theme.TitleSize), style.FontWeight(600))
+			ui.Box().Style(style.Grow(1)).DragWindow()
+			a.sidebarUpdateButton(p)
 		})
 		ui.Column().Style(style.Padding(0, 8, 10, 8), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			a.navItem(p, components.Inbox, "全部内容", func() bool { return a.page == allPage }, func() { a.navigate(allPage, "") }, nil).

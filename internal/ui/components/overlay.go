@@ -47,6 +47,15 @@ func Modal(p theme.Palette, title string, width float32, close func(), body func
 }
 
 func ModalWithIcon(p theme.Palette, icon *ui.SVG, title string, width float32, close func(), body func()) {
+	modal(p, icon, title, "", width, close, body, nil)
+}
+
+// ModalWithFooter keeps the header and actions visible while the body scrolls.
+func ModalWithFooter(p theme.Palette, title, detail string, width float32, close, body, footer func()) {
+	modal(p, nil, title, detail, width, close, body, footer)
+}
+
+func modal(p theme.Palette, icon *ui.SVG, title, detail string, width float32, close, body, footer func()) {
 	c := ui.Current()
 	size := c.Size()
 	ui.Overlay(func() {
@@ -62,11 +71,17 @@ func ModalWithIcon(p theme.Palette, icon *ui.SVG, title string, width float32, c
 						ui.Box().Style(s.Width(32), s.Height(32), s.Radius(10), s.Background(p.BGHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() { Icon(icon, 18, p.TextPrimary) })
 					}
 					ui.Text(title).Style(s.FontSize(16), s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					if detail != "" {
+						ui.Text(detail).Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary), s.NoShrink(true))
+					}
 					IconButton(p, Close, 32, "关闭"+title, false, false, close)
 				})
 				ui.ScrollView().Style(s.MinHeight(0), s.Width(s.Fill)).ScrollbarInsets(s.Pad(2, 2, 2, 0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.FontSize(theme.BodySize), s.Gap(14), s.Align(s.Stretch)).Children(body)
 				})
+				if footer != nil {
+					ui.Row().Style(s.NoShrink(true), s.Gap(8), s.Justify(s.End)).Children(footer)
+				}
 			})
 		})
 	})

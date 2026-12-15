@@ -128,7 +128,9 @@ func validateSetting(key string, data json.RawMessage) error {
 		if bytes.Equal(data, []byte("null")) || json.Unmarshal(data, &n) != nil || n < 0 || key == "network.listen_port" && (n < 1 || n > 65535) {
 			return invalid
 		}
-	case "desktop.launch_at_login", "desktop.close_to_tray", "mobile.media_save_to_album", "network.stealth_mode", "network.stealth_allow_trusted_probe", "network.prefer_physical_nic":
+	case "desktop.launch_at_login", "desktop.close_to_tray", "desktop.auto_check_updates",
+		"mobile.auto_check_updates", "mobile.media_save_to_album", "network.stealth_mode",
+		"network.stealth_allow_trusted_probe", "network.prefer_physical_nic":
 		if !bytes.Equal(data, []byte("true")) && !bytes.Equal(data, []byte("false")) {
 			return invalid
 		}

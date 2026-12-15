@@ -654,9 +654,6 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	if setting[bool](a.settings, "network.stealth_allow_trusted_probe") {
 		t.Fatal("stealth subsetting should still be off")
 	}
-	if _, ok := v.Find("检查更新"); ok && ReleasesURL == "" {
-		t.Fatal("update button has no release destination")
-	}
 	click(t, v, "全部内容")
 	v.Advance(2 * time.Second)
 	before := frames

@@ -35,7 +35,9 @@ func TestMobileConfigMatchesMyGoV1Beta13(t *testing.T) {
 	config := filepath.Join(module.Dir, "cmd", "mygo", "config.go")
 	plugins := filepath.Join(module.Dir, "cmd", "mygo", "mobile_plugins.go")
 	windows := filepath.Join(module.Dir, "cmd", "mygo", "winsign.go")
-	schema := readSchema(t, config, plugins, windows)
+	// The shared app config now references MyGo's separately defined Updates type.
+	updates := filepath.Join(module.Dir, "cmd", "mygo", "updates.go")
+	schema := readSchema(t, config, plugins, windows, updates)
 
 	app := readConfig(t, "../mygo.json")
 	schema.check(t, ast.NewIdent("Config"), app, "mygo.json")
