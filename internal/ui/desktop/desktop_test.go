@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/engine"
@@ -186,7 +187,7 @@ func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
 	a := testApp(t, testEngine(t, "首次启动"))
 	frames := 0
 	v := ui.NewTester(func() { frames++; a.view() }, 960, 700)
-	has(t, v, "在另一台设备上打开 Localink 扫码配对")
+	has(t, v, "在另一台设备上也打开 Localink")
 	click(t, v, "添加第一台设备")
 	if a.pair == nil || a.pair.qr == nil || len(a.pair.session.Code) != 4 {
 		t.Fatal("missing pairing session, QR or four-digit code")
@@ -212,9 +213,11 @@ func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
 	if _, ok := v.Find("对方 IP"); ok {
 		t.Fatal("manual address starts expanded")
 	}
-	click(t, v, "局域网未发现？手动输入 IP")
+	click(t, v, "找不到设备？")
+	click(t, v, "手动输入 IP")
+	v.Advance(220 * time.Millisecond)
 	mustVisible(t, v, "对方 IP")
-	click(t, v, "局域网未发现？手动输入 IP")
+	click(t, v, "关闭手动输入")
 	if _, ok := v.Find("对方 IP"); ok {
 		t.Fatal("manual address did not collapse")
 	}
@@ -340,7 +343,18 @@ func TestComposerIMEURLCodeAndClipboardPNG(t *testing.T) {
 	}
 	v := ui.NewTester(a.view, 960, 700)
 	click(t, v, "对端 B")
-	has(t, v, "已与 对端 B 建立加密局域网连接")
+	// Empty chats used to claim an active connection even after going offline.
+	a.devices[0].online = false
+	a.devicesRevision++
+	a.invalidate()
+	v.Frame()
+	if v.HasText("已与 对端 B 建立加密局域网连接") || v.HasText("在线") {
+		t.Fatal("empty conversation still claims to be connected")
+	}
+	a.devices[0].online = true
+	a.devicesRevision++
+	a.invalidate()
+	v.Frame()
 	click(t, v, "消息输入")
 	v.Compose("nihao", 5)
 	v.Key(0, ui.KeyEnter)
@@ -401,7 +415,7 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	v.Press(ui.Point{X: x, Y: y}, 0)
 	v.MoveTo(ui.Point{X: x + 35, Y: y})
 	v.Release(ui.Point{X: x + 35, Y: y})
-	has(t, v, "请先拉取到本地后再拖出")
+	has(t, v, "请先下载到本地后再拖出")
 	a.active[att.AttID] = blob.ActiveTransfer{AttID: att.AttID, BytesDone: 1024, TotalBytes: 2048, SpeedBPS: 1024}
 	a.invalidate()
 	v.Frame()
@@ -416,11 +430,11 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	a.failed[att.AttID] = true
 	a.invalidate()
 	v.Frame()
-	has(t, v, "传输未完成 · 点击从头重试")
+	mustVisible(t, v, "重新下载")
 	f.cards[0].files[0].Local.State = storage.SourceModified
 	a.invalidate()
 	v.Frame()
-	mustVisible(t, v, "拉取最新版")
+	mustVisible(t, v, "下载最新版")
 	f.cards[0].files[0].Local.State = storage.SourceMissing
 	a.invalidate()
 	v.Frame()
@@ -513,6 +527,51 @@ func TestDesktopGalleryLoadsLocalImageAtDisplayResolution(t *testing.T) {
 	}
 }
 
+func TestConnectionInfoCopy(t *testing.T) {
+	a := testApp(t, testEngine(t, "连接信息测试"))
+	var copied string
+	a.clipboardWrite = func(data transfer.Data) error {
+		value, err := data.Read(transfer.Text)
+		copied = string(value)
+		return err
+	}
+	v := ui.NewTester(a.view, 960, 700)
+	click(t, v, "设置")
+	v.Scroll(ui.Point{X: 600, Y: 470}, 0, 700)
+	click(t, v, "连接信息")
+	click(t, v, "复制监听端口")
+	if copied != fmt.Sprint(a.engine.Port()) {
+		t.Fatalf("copied port %q", copied)
+	}
+	click(t, v, "复制设备指纹")
+	if copied != a.identity.DeviceID {
+		t.Fatalf("expected full device ID, copied %q", copied)
+	}
+	click(t, v, "关闭本机连接信息")
+	if a.modal != nil {
+		t.Fatal("connection info still open")
+	}
+}
+
+// Windows caption glyphs used to follow the OS even with an explicit app theme.
+func TestWindowButtonsFollowAppearance(t *testing.T) {
+	a := testApp(t, testEngine(t, "窗口主题"))
+	var buttons mygo.ThemeSource
+	a.setButtonsTheme = func(source mygo.ThemeSource) { buttons = source }
+	v := ui.NewTester(a.view, 960, 700)
+	click(t, v, "设置")
+	for _, tc := range []struct {
+		label string
+		want  mygo.ThemeSource
+	}{{"深色", mygo.ThemeDark}, {"浅色", mygo.ThemeLight}, {"跟随系统", mygo.ThemeSystem}} {
+		click(t, v, "切换外观")
+		click(t, v, tc.label)
+		if buttons != tc.want {
+			t.Fatalf("after selecting %s, window buttons use %q, want %q", tc.label, buttons, tc.want)
+		}
+	}
+}
+
 func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	a := testApp(t, testEngine(t, "设置测试"))
 	frames := 0
@@ -521,6 +580,7 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	click(t, v, "设置")
 	has(t, v, "常规")
 	has(t, v, "传输与存储")
+	click(t, v, "管理存储")
 	click(t, v, "缩略图缓存上限（MiB）")
 	click(t, v, "自定义…")
 	v.Key(ui.Cmd, ui.KeyA)
@@ -538,19 +598,20 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 		t.Fatal("dark theme not applied or saved")
 	}
 	v.Scroll(ui.Point{X: 600, Y: 470}, 0, 700)
-	has(t, v, "网络与安全")
+	has(t, v, "隐私与网络")
 	has(t, v, "关于")
-	if _, ok := v.Find("允许已信任设备局域网重连探测"); ok {
+	if _, ok := v.Find("允许已配对设备发现我"); ok {
 		t.Fatal("stealth opt-in subsetting visible before enabling stealth")
 	}
 	click(t, v, "切换隐身模式")
 	v.Frame()
-	mustVisible(t, v, "允许已信任设备局域网重连探测")
+	mustVisible(t, v, "允许已配对设备发现我")
 	if setting[bool](a.settings, "network.stealth_allow_trusted_probe") {
 		t.Fatal("stealth subsetting should still be off")
 	}
-	click(t, v, "检查更新")
-	has(t, v, "尚未配置发布地址")
+	if _, ok := v.Find("检查更新"); ok && ReleasesURL == "" {
+		t.Fatal("update button has no release destination")
+	}
 	click(t, v, "全部内容")
 	v.Advance(2 * time.Second)
 	before := frames
@@ -652,6 +713,8 @@ func TestDesktopControlsFitMinimumWindow(t *testing.T) {
 	if !a.modalBlur {
 		t.Fatal("pairing did not blur the settings page")
 	}
+	click(t, v, "输入对方配对码")
+	v.Advance(220 * time.Millisecond)
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		v.SetScale(scale)
 		qr := fits("本机配对二维码", 144)
@@ -660,12 +723,13 @@ func TestDesktopControlsFitMinimumWindow(t *testing.T) {
 			t.Fatalf("pairing columns overlap or overflow at scale %g: QR %+v, code %+v", scale, qr, code)
 		}
 	}
-	click(t, v, "局域网未发现？手动输入 IP")
-	v.Advance(200 * time.Millisecond)
-	fits("对方 IP", 32)
-	click(t, v, "AP 隔离与防火墙排障")
+	click(t, v, "找不到设备？")
+	click(t, v, "手动输入 IP")
 	v.Advance(220 * time.Millisecond)
-	fits("重试", 32)
+	fits("对方 IP", 32)
+	click(t, v, "找不到设备？")
+	v.Advance(220 * time.Millisecond)
+	fits("重新搜索", 32)
 	v.Key(0, ui.KeyEscape)
 	if a.pair == nil || a.modal != nil || !a.modalBlur {
 		t.Fatal("dismissing diagnostics also cleared the underlying pairing backdrop")

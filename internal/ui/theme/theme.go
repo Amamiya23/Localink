@@ -42,7 +42,7 @@ var light = (Palette{
 	BlueText: s.Hex("#0d74ce"), BlueInk: s.Hex("#113264"), BlueFocus: s.Hex("#5eb1ef"),
 	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#e6f6eb"), GreenText: s.Hex("#218358"),
 	AmberBG: s.Hex("#fff7c2"), AmberText: s.Hex("#ab6400"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#feebec"), RedText: s.Hex("#ce2c31"),
-	DockBG: s.Hex("#fcfcfde6"), Scrim: s.Hex("#b9bbc680"),
+	DockBG: s.Hex("#fcfcfde6"), Scrim: s.Hex("#fcfcfd70"),
 }).withWidgets(ui.LightTheme())
 
 var dark = (Palette{
@@ -57,7 +57,7 @@ var dark = (Palette{
 	BlueText: s.Hex("#70b8ff"), BlueInk: s.Hex("#c2e6ff"), BlueFocus: s.Hex("#2870bd"),
 	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#132d21"), GreenText: s.Hex("#3dd68c"),
 	AmberBG: s.Hex("#302008"), AmberText: s.Hex("#ffca16"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#3b1219"), RedText: s.Hex("#ff9592"),
-	DockBG: s.Hex("#18191be6"), Scrim: s.Hex("#11111399"),
+	DockBG: s.Hex("#18191be6"), Scrim: s.Hex("#11111370"),
 }).withWidgets(ui.DarkTheme())
 
 func Resolve(mode string, systemDark bool) Palette {

@@ -28,12 +28,11 @@ func (a *App) chat(p theme.Palette) {
 	peer := a.peer
 	ui.Dynamic(func() {
 		a.revision.Get()
-		d := a.deviceInfo[peer]
-		endpoint := "离线"
-		if a.online[peer] {
-			endpoint = "在线"
-			if d.LastKnownIP != "" {
-				endpoint += " · " + net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort))
+		endpoint := ""
+		if !a.online[peer] {
+			endpoint = "离线"
+			if seen := a.deviceInfo[peer].LastSeenAt; seen > 0 {
+				endpoint += " · 上次活跃 " + time.UnixMilli(seen).Format("01-02 15:04")
 			}
 		}
 		a.header(p, a.peerName(peer), endpoint, func() { a.navigate(a.returnTab) }, func() {
@@ -283,15 +282,17 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 		}
 		switch att.Local.State {
 		case storage.RemoteOnly:
+			action := "下载"
 			if a.failed[att.AttID] {
-				ui.Text("传输未完成 · 点击从头重试").Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+				action = "重新下载"
+				ui.Text("下载失败").Style(s.FontSize(12), s.TextColor(p.RedText))
 			}
-			components.Button(p, "拉取文件（"+components.Size(att.FileSize)+"）", true, false, func() { a.pull(att) }).
+			components.Button(p, action+"（"+components.Size(att.FileSize)+"）", true, false, func() { a.pull(att) }).
 				Style(s.Width(s.Fill), s.Height(40), s.Radius(20)).Disabled(quiet)
 		case storage.SourceModified:
 			components.StateBadge(p, components.Warning, "源文件已更新")
 			if att.Local.Locator == "" {
-				components.Button(p, "拉取最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill), s.Height(40), s.Radius(20))
+				components.Button(p, "下载最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill), s.Height(40), s.Radius(20))
 			}
 		case storage.SourceMissing:
 			label := "原文件已移动或删除"
@@ -316,7 +317,7 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 }
 
 func (a *App) pull(att storage.Attachment) {
-	a.work("拉取文件", func() error { return a.engine.DownloadAttachment(att.AttID) })
+	a.work("下载文件", func() error { return a.engine.DownloadAttachment(att.AttID) })
 }
 
 func (a *App) openFile(att storage.Attachment) {
@@ -477,7 +478,7 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 	}
 	frame := a.fullPhoto
 	if _, pulling := a.active[att.AttID]; pulling && att.Local.Locator == "" {
-		frame.Status = "正在拉取原图…"
+		frame.Status = "正在下载原图…"
 	}
 	return frame
 }
@@ -528,7 +529,7 @@ func (a *App) readPreviewPhoto(att storage.Attachment) (image.Image, error) {
 func (a *App) readPhoto(att storage.Attachment) (image.Image, error) {
 	path := att.Local.Locator
 	if path == "" {
-		return nil, errors.New("请先拉取原图")
+		return nil, errors.New("请先下载原图")
 	}
 	var open func() (io.Reader, func(), error)
 	if mobilebridge.IsNativeLocator(path) {

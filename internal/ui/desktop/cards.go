@@ -393,7 +393,7 @@ func progressTrack(p theme.Palette, progress float64) {
 }
 
 func (a *App) modifiedAction(p theme.Palette, quiet bool, item card, att storage.Attachment) ui.Element {
-	label, action := "拉取最新版", func() { a.pull(att) }
+	label, action := "下载最新版", func() { a.pull(att) }
 	if item.OriginDeviceID == a.identity.DeviceID && att.Local.Locator != "" {
 		label = "发送最新版"
 		action = func() {
@@ -421,24 +421,24 @@ func (a *App) attachmentState(p theme.Palette, quiet bool, item card, att storag
 	case storage.Ready:
 		ui.Row().Children(func() { components.StateBadge(p, components.Ready, "已就绪") })
 	case storage.LocalRef:
-		ui.Row().Children(func() { components.StateBadge(p, components.Neutral, "LOCAL_REF") })
+		ui.Row().Children(func() { components.StateBadge(p, components.Neutral, "本机文件") })
 	case storage.StagingTemp:
 		ui.Row().Children(func() { components.StateBadge(p, components.Warning, "临时暂存 · 待送达后自动释放") })
 	case storage.RemoteOnly:
-		if att.Local.PauseReason == blob.SafetyValve {
-			ui.ButtonBase().Style(s.Width(s.Fill), s.MinHeight(31), s.Padding(5, 9), s.Radius(6), s.Background(p.AmberBG)).
-				Label("已触发磁盘空间保护 · 点击手动拉取").FocusRingColor(p.BlueFocus).
-				OnClick(func() { a.pull(att) }).Children(func() {
-				ui.Text("已触发磁盘空间保护 · 点击手动拉取").Style(s.TextColor(p.AmberText))
-			})
-			return
-		}
 		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-			if a.failed[att.AttID] {
-				components.Button(p, "传输未完成 · 点击从头重试", false, quiet, func() { a.pull(att) })
-			} else {
-				components.Button(p, "拉取文件", true, quiet, func() { a.pull(att) })
+			action := "下载"
+			switch {
+			case a.failed[att.AttID]:
+				action = "重新下载"
+				ui.Text("下载失败").Style(s.TextColor(p.RedText))
+			case att.Local.PauseReason == blob.SafetyValve:
+				reason := "剩余空间不足"
+				if limit := setting[int64](a.settings, "storage.safety_valve_max_file_gb"); limit > 0 && (att.FileSize-1)>>30 >= limit {
+					reason = "超过自动下载上限"
+				}
+				ui.Text(reason).Style(s.TextColor(p.AmberText))
 			}
+			components.Button(p, action, true, quiet, func() { a.pull(att) })
 			theme.Technical(ui.Text(components.Size(att.FileSize))).Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 		})
 	case storage.SourceModified:

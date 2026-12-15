@@ -154,7 +154,12 @@ func (a *App) header(p theme.Palette, title, subtitle string, back func(), actio
 			if back != nil {
 				size = 19
 			}
-			ui.Text(title).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(size), s.FontWeight(s.Bold), s.TextColor(p.TextPrimary))
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
+				if a.page == chatScreen && a.online[a.peer] {
+					ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(p.GreenSolid)).Label("在线")
+				}
+				ui.Text(title).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(size), s.FontWeight(s.Bold), s.TextColor(p.TextPrimary))
+			})
 			if subtitle != "" {
 				theme.Technical(ui.Text(subtitle)).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(p.TextSecondary))
 			}
@@ -231,7 +236,7 @@ func (a *App) dock(p theme.Palette) {
 
 func (a *App) devices(p theme.Palette) {
 	if len(a.conversations) == 0 {
-		a.empty(p, "在另一台设备上打开 Localink 扫码配对", true, func() {
+		a.empty(p, "在另一台设备上也打开 Localink", true, func() {
 			components.Button(p, "添加第一台设备", true, false, a.openAdd).Style(s.Radius(20)).Style(s.Height(42))
 		})
 		return

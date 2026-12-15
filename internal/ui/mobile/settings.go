@@ -59,23 +59,7 @@ func (a *App) set(key string, val any) {
 func (a *App) settingsView(p theme.Palette) {
 	ui.ScrollView().Key("settings-scroll").TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(11), s.Align(s.Stretch)).Children(func() {
-			sectionTitle(p, "存储空间")
-			a.storagePanel(p)
-			sectionTitle(p, "传输偏好")
-			settingsSurface(p, func() {
-				a.toggle(p, "mobile.media_save_to_album", "媒体直写系统相册")
-				threshold := setting[int64](a, "mobile.lazy_pull_threshold_mb")
-				settingRow(p, "按需拉取阈值", func() {
-					choices := make([]components.Action, 0, 5)
-					for _, value := range []int64{10, 20, 50, 100, 0} {
-						choices = append(choices, components.Action{Label: thresholdLabel(value), Run: func() {
-							a.set("mobile.lazy_pull_threshold_mb", value)
-						}})
-					}
-					components.Select(p, thresholdLabel(threshold), "更改按需拉取阈值", 101, false, choices)
-				})
-			})
-			sectionTitle(p, "常规与安全")
+			sectionTitle(p, "常规")
 			settingsSurface(p, func() {
 				name := setting[string](a, "device.display_name")
 				settingRow(p, "本机名称", func() {
@@ -97,29 +81,52 @@ func (a *App) settingsView(p theme.Palette) {
 					}
 					components.Select(p, selected, "外观", 110, false, choices)
 				})
+			})
+			sectionTitle(p, "传输与存储")
+			settingsSurface(p, func() {
+				a.toggle(p, "mobile.media_save_to_album", "自动保存到相册")
+				threshold := setting[int64](a, "mobile.lazy_pull_threshold_mb")
+				settingRow(p, "自动下载", func() {
+					choices := make([]components.Action, 0, 5)
+					for _, value := range []int64{10, 20, 50, 100, 0} {
+						choices = append(choices, components.Action{Label: thresholdLabel(value), Run: func() {
+							a.set("mobile.lazy_pull_threshold_mb", value)
+						}})
+					}
+					components.Select(p, thresholdLabel(threshold), "更改自动下载", 146, false, choices)
+				})
+			})
+			a.storagePanel(p)
+			sectionTitle(p, "隐私与网络")
+			settingsSurface(p, func() {
 				a.toggle(p, "network.stealth_mode", "隐身模式")
 				if setting[bool](a, "network.stealth_mode") {
-					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已信任设备局域网重连探测")
+					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已配对设备发现我")
 				}
-				a.toggle(p, "network.prefer_physical_nic", "排除 VPN 网卡")
-				a.copySetting(p, "SPKI 指纹", shorten(a.self, 12), a.self)
-				port := strconv.Itoa(a.port)
-				a.copySetting(p, "监听端口", port, port)
+				a.toggle(p, "network.prefer_physical_nic", "排除虚拟网卡")
 			})
 			sectionTitle(p, "关于")
 			settingsSurface(p, func() {
-				settingRow(p, "版本 "+desktop.Version, func() {
-					components.Button(p, "检查更新", false, false, func() {
-						if desktop.ReleasesURL == "" {
-							a.notify("尚未配置发布地址")
-							return
+				settingRow(p, "连接信息", func() {
+					components.Button(p, "查看", false, false, func() {
+						a.modal = func() {
+							components.ConnectionInfo(a.palette(), a.self, a.port, a.copyText, a.closeModal)
 						}
-						a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
-					}).Style(s.Radius(16))
+						a.updateDialog()
+					}).Label("查看连接信息")
 				})
-				settingRow(p, "开源协议", func() {
-					ui.Text(desktop.License).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+				settingRow(p, "Localink "+desktop.Version, func() {
+					if desktop.ReleasesURL != "" {
+						components.Button(p, "检查更新", false, false, func() {
+							a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
+						}).Style(s.Radius(16))
+					}
 				})
+				if desktop.License != "" {
+					settingRow(p, "开源协议", func() {
+						ui.Text(desktop.License).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+					})
+				}
 			})
 		})
 	})
@@ -127,9 +134,9 @@ func (a *App) settingsView(p theme.Palette) {
 
 func thresholdLabel(value int64) string {
 	if value == 0 {
-		return "始终自动"
+		return "全部"
 	}
-	return "> " + strconv.FormatInt(value, 10) + " MB"
+	return strconv.FormatInt(value, 10) + " MB 及以下"
 }
 
 func (a *App) storagePanel(p theme.Palette) {
@@ -139,7 +146,6 @@ func (a *App) storagePanel(p theme.Palette) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text("本地占用 "+components.Size(total)).Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("系统相册 0 MB · 零双份").Style(s.FontSize(12), s.TextColor(p.GreenText))
 			})
 			components.Button(p, "清除缓存", false, false, func() {
 				if a.engine == nil {
@@ -212,13 +218,6 @@ func (a *App) toggle(p theme.Palette, key, label string) {
 		control.OnChange(func() { a.set(key, on.Peek()) }).Children(func() {
 			ui.Box().Style(s.Width(20), s.Height(20), s.Radius(10), s.Background(p.Paper), s.When(on, s.X(20)), motion)
 		})
-	})
-}
-
-func (a *App) copySetting(p theme.Palette, label, display, value string) {
-	settingRow(p, label, func() {
-		theme.Technical(ui.Text(display)).Style(s.FontSize(12)).Style(s.TextColor(p.TextSecondary))
-		components.IconButton(p, components.Copy, 32, "复制"+label, false, false, func() { a.copyText(value) })
 	})
 }
 

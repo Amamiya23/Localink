@@ -1,7 +1,13 @@
 package mobile
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -275,11 +281,29 @@ func (a *App) paste(peer string, draft *ui.Signal[string]) {
 			}
 			image, _ = data.Read(native.PNG)
 		}
+		if draft != nil && (len(payload.Files) > 0 || len(image) > 0) {
+			var preview *ui.Bitmap
+			if len(payload.Files) == 0 {
+				img, decodeErr := png.Decode(bytes.NewReader(image))
+				if decodeErr != nil {
+					return errors.New("无法预览剪贴板图片")
+				}
+				preview = components.PhotoBitmap(img, components.GalleryBitmapEdge)
+			} else if len(payload.Files) == 1 {
+				preview = a.pastedImage(payload.Files[0])
+			}
+			a.post(func() {
+				if a.page == chatScreen && a.peer == peer {
+					a.previewPaste(peer, payload.Files, preview, func(files []mobilebridge.NativeFileRef) {
+						a.work("发送附件", func() error { return a.sendPaste(peer, files, image) })
+					})
+				}
+			})
+			return nil
+		}
 		switch {
-		case len(payload.Files) != 0:
-			_, err = a.engine.SendNativeFiles(a.ctx, peer, payload.Files)
-		case len(image) != 0:
-			_, err = a.engine.SendClipboardImage(a.ctx, peer, image)
+		case len(payload.Files) != 0 || len(image) != 0:
+			err = a.sendPaste(peer, payload.Files, image)
 		case strings.TrimSpace(payload.Text) != "" && draft != nil:
 			a.post(func() { draft.Set(draft.Peek() + payload.Text) })
 			return nil
@@ -293,6 +317,70 @@ func (a *App) paste(peer string, draft *ui.Signal[string]) {
 		}
 		return err
 	})
+}
+
+func (a *App) pastedImage(file mobilebridge.NativeFileRef) *ui.Bitmap {
+	if !strings.HasPrefix(file.MIME, "image/") {
+		return nil
+	}
+	if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok {
+		if img, err := bridge.DecodeImagePreview(a.ctx, file.Locator, components.GalleryBitmapEdge); err == nil {
+			return ui.NewBitmap(img)
+		}
+	}
+	if file.Temporary {
+		if f, err := os.Open(file.Locator); err == nil {
+			defer f.Close()
+			if img, _, err := image.Decode(f); err == nil {
+				return components.PhotoBitmap(img, components.GalleryBitmapEdge)
+			}
+		}
+	}
+	return nil
+}
+
+func (a *App) sendPaste(peer string, files []mobilebridge.NativeFileRef, image []byte) error {
+	if len(files) > 0 {
+		_, err := a.engine.SendNativeFiles(a.ctx, peer, files)
+		return err
+	}
+	_, err := a.engine.SendClipboardImage(a.ctx, peer, image)
+	return err
+}
+
+func (a *App) previewPaste(peer string, files []mobilebridge.NativeFileRef, preview *ui.Bitmap, send func([]mobilebridge.NativeFileRef)) {
+	a.modal = func() {
+		p := a.palette()
+		components.Modal(p, "发送给 "+a.peerName(peer), 360, a.closeModal, func() {
+			if preview != nil {
+				ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(180))
+			}
+			for i, file := range files {
+				name := file.Name
+				if name == "" {
+					name = filepath.Base(file.Locator)
+				}
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					components.Icon(components.File, 18, p.TextSecondary)
+					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					if len(files) > 1 {
+						components.IconButton(p, components.Close, 36, "移除"+name, false, false, func() {
+							files = slices.Delete(files, i, i+1)
+							a.updateDialog()
+						})
+					}
+				})
+			}
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				components.Button(p, "取消", false, false, a.closeModal)
+				components.Button(p, "发送", true, false, func() {
+					a.closeModal()
+					send(files)
+				}).Label("发送附件")
+			})
+		})
+	}
+	a.updateDialog()
 }
 
 func (a *App) copyText(value string) {

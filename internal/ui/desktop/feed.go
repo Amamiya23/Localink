@@ -355,10 +355,7 @@ func formatTime(ms int64) string {
 
 func endpoint(d device) string {
 	if d.online {
-		if d.LastKnownIP == "" {
-			return "局域网直连"
-		}
-		return d.LastKnownIP + " · 局域网直连"
+		return "局域网直连"
 	}
 	if d.LastSeenAt == 0 {
 		return "离线"

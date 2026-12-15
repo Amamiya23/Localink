@@ -65,12 +65,21 @@ func visible(t *testing.T, v *ui.Tester, name string) ui.Rect {
 
 func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
-	v := ui.NewTester(a.view, 390, 844)
+	v := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{Now: time.Now()})
 	visible(t, v, "底部分体 Dock")
 	click(t, v, "添加第一台设备")
 	visible(t, v, "扫码框")
 	if _, ok := v.Find("快速发送"); ok {
 		t.Fatal("Dock was drawn on Add Device")
+	}
+	click(t, v, "找不到设备？")
+	click(t, v, "手动输入 IP")
+	v.Advance(250 * time.Millisecond)
+	visible(t, v, "对方 IP 和端口")
+	visible(t, v, "对方配对码")
+	click(t, v, "收起")
+	if a.showManual {
+		t.Fatal("manual target still active after closing code input")
 	}
 	click(t, v, "我的二维码")
 	visible(t, v, "本机配对二维码")
@@ -132,10 +141,15 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 			Local: storage.AttachmentLocal{State: storage.RemoteOnly, Tier: storage.TierNone}}}}}
 	a.invalidate()
 	v.Frame()
-	pull := visible(t, v, "拉取文件（620.0 MiB）")
+	pull := visible(t, v, "下载（620.0 MiB）")
 	if pull.W < 245 {
 		t.Fatalf("Lazy Pull CTA did not fill the card: %+v", pull)
 	}
+	// A failed transfer used to advertise a retry on a non-interactive label.
+	a.failed = map[string]bool{"video": true}
+	a.invalidate()
+	v.Frame()
+	visible(t, v, "重新下载（620.0 MiB）")
 	if _, ok := v.Find("快速发送"); ok {
 		t.Fatal("Dock was drawn on Device Chat")
 	}
@@ -222,7 +236,7 @@ func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
 	click(t, v, "photo.png")
 	v.Advance(250 * time.Millisecond)
 	closeButton := visible(t, v, "关闭")
-	load := visible(t, v, "拉取原图")
+	load := visible(t, v, "下载原图")
 	if closeButton.Y < 36 || closeButton.X+closeButton.W > 348 || load.Y+load.H > 716 {
 		t.Fatalf("preview actions overlap system insets: %+v, %+v", closeButton, load)
 	}
@@ -283,18 +297,15 @@ func TestMobileStorageSegmentsAndThreshold(t *testing.T) {
 	if len(colors) != 3 {
 		t.Fatal("storage bar did not paint three distinct segments")
 	}
-	click(t, v, "更改按需拉取阈值")
-	click(t, v, "始终自动")
+	click(t, v, "更改自动下载")
+	click(t, v, "全部")
 	if got := setting[int64](a, "mobile.lazy_pull_threshold_mb"); got != 0 {
 		t.Fatalf("threshold setting %d, want 0", got)
 	}
-	click(t, v, "更改按需拉取阈值")
-	click(t, v, "> 50 MB")
+	click(t, v, "更改自动下载")
+	click(t, v, "50 MB 及以下")
 	if got := setting[int64](a, "mobile.lazy_pull_threshold_mb"); got != 50 {
 		t.Fatalf("threshold setting %d, want 50", got)
-	}
-	if !strings.Contains(strings.Join(v.Texts(), "\n"), "系统相册 0 MB") {
-		t.Fatal("missing system album usage label")
 	}
 }
 

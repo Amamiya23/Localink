@@ -113,7 +113,10 @@ func (a *App) pairByCode() {
 	if a.engine == nil {
 		return
 	}
-	input, manual := a.pairCode.Peek(), a.manual.Peek()
+	input, manual := a.pairCode.Peek(), ""
+	if a.showManual {
+		manual = a.manual.Peek()
+	}
 	var selected netip.AddrPort
 	for _, d := range a.nearby {
 		if d.DeviceID == a.pairTarget && len(d.CandidateIPs) > 0 {
@@ -121,7 +124,7 @@ func (a *App) pairByCode() {
 			break
 		}
 	}
-	a.runPair("验证码配对", func(ctx context.Context, _ func(string)) (storage.Device, error) {
+	a.runPair("配对码验证", func(ctx context.Context, _ func(string)) (storage.Device, error) {
 		return a.engine.PairByCode(ctx, input, manual, selected)
 	})
 }
@@ -235,13 +238,13 @@ func (a *App) addDevice(p theme.Palette) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch)).Children(func() {
 			ui.Dynamic(func() {
 				a.revision.Get()
+				a.nearbyList(p)
 				if a.camera != nil {
 					ui.WebView(a.camera).Style(s.Height(206), s.Width(s.Fill), s.Radius(24), s.Overflow(s.Clip)).Label("相机扫码预览")
 					components.Button(p, "关闭相机", false, false, a.closeCamera).Style(s.AlignSelf(s.Center))
 				} else {
 					a.scannerPlaceholder(p)
 				}
-				a.nearbyList(p)
 				if op := a.pairOp; op != nil {
 					surface(p, "等待配对", func() {
 						ui.Text("等待 "+op.name).Style(s.FontSize(14), s.FontWeight(s.Bold))
@@ -259,20 +262,34 @@ func (a *App) addDevice(p theme.Palette) {
 					ui.Text(pairError(a.pairErr)).Style(s.FontSize(13), s.TextColor(p.RedText))
 				}
 			})
-			components.Button(p, "AP 隔离与防火墙排障", false, false, func() {
-				a.diagnostics(components.DiscoveryHelp, a.probe)
+			components.Button(p, "找不到设备？", false, false, func() {
+				a.modal = func() {
+					components.DiscoveryModal(a.palette(), a.closeModal, func() {
+						a.closeModal()
+						a.probe()
+					}, func() {
+						a.showManual, a.pairTarget = true, ""
+						a.closeModal()
+						a.invalidate()
+					})
+				}
+				a.updateDialog()
 			}).Style(s.AlignSelf(s.Start))
 		})
 	})
 }
 
+func (a *App) canScanQR() bool {
+	return runtime.GOOS == "android" || runtime.GOOS == "ios" || a.bridge != nil && a.bridge.SupportsCameraQR()
+}
+
 func (a *App) scannerPlaceholder(p theme.Palette) {
-	ui.Column().Style(s.Height(206), s.Radius(24), s.Gap(12), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent)).Label("扫码框").Children(func() {
-		components.Icon(components.Scan, 88, p.AccentFG)
-		if runtime.GOOS == "android" || runtime.GOOS == "ios" || a.bridge != nil && a.bridge.SupportsCameraQR() {
-			components.TintedButton(p, "打开相机扫码", p.AccentFG, p.Accent, false, a.scanQR).Style(s.Radius(17))
+	ui.Column().Style(s.Gap(8), s.Align(s.Stretch)).Label("扫码框").Children(func() {
+		if a.canScanQR() {
+			components.Button(p, "打开相机扫码", true, false, a.scanQR).Style(s.Height(44), s.Radius(22))
+		} else {
+			components.Button(p, "粘贴配对链接", false, false, a.pastePairLink).Style(s.Height(44), s.Radius(22))
 		}
-		components.TintedButton(p, "粘贴配对链接", p.AccentFG, p.Accent, false, a.pastePairLink).Style(s.Radius(17))
 	})
 }
 
@@ -301,14 +318,12 @@ func (a *App) nearbyList(p theme.Palette) {
 			ui.Row().Key(ad.DeviceID).Style(s.Width(s.Fill), s.Gap(9), s.MinHeight(42), s.Align(s.Center)).Children(func() {
 				components.Icon(components.DeviceIcon(ad.DeviceType), 21, p.TextSecondary)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).OnClick(func() {
-					a.pairTarget = ad.DeviceID
+					a.pairTarget, a.showManual = ad.DeviceID, false
 					a.invalidate()
-				}).Label("选择 " + name + " 为验证码目标").Children(func() {
+				}).Label("选择 " + name + " 为配对码目标").Children(func() {
 					ui.Text(name).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(s.Bold))
 					if a.pairTarget == ad.DeviceID {
-						ui.Text("验证码配对目标").Style(s.FontSize(11), s.TextColor(p.BlueText))
-					} else if len(ad.CandidateIPs) > 0 {
-						theme.Technical(ui.Text(ad.CandidateIPs[0])).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
+						ui.Text("已选择").Style(s.FontSize(11), s.TextColor(p.BlueText))
 					}
 				})
 				components.Button(p, "配对", true, false, func() {
@@ -325,19 +340,37 @@ func (a *App) nearbyList(p theme.Palette) {
 }
 
 func (a *App) codePair(p theme.Palette) {
-	sectionTitle(p, "验证码配对")
-	surface(p, "验证码配对表单", func() {
+	open := ui.NewSignal(false)
+	surface(p, "配对码", func() {
 		ui.Dynamic(func() { a.revision.Get(); a.codeRow(p) })
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.TextInput(a.pairCode).
-				Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(s.Height(40), s.Grow(1), s.MinWidth(0)).
-				Label("对方配对码")
-			components.Button(p, "连接", true, false, a.pairByCode).Style(s.Height(40)).Style(s.Radius(20)).
-				Disabled(func() bool { a.revision.Get(); return a.pairOp != nil || strings.TrimSpace(a.pairCode.Get()) == "" })
-		})
-		components.Button(p, "手动输入 IP", false, false, func() { a.showManual = !a.showManual; a.invalidate() }).Style(s.AlignSelf(s.Start))
-		ui.Show(func() bool { a.revision.Get(); return a.showManual }, func() {
-			ui.TextInput(a.manual).Placeholder("IP[:端口]").OnSubmit(a.pairByCode).Style(s.Height(39), s.Width(s.Fill)).Label("对方 IP 和端口")
+		ui.DynamicOn(func() bool {
+			a.revision.Get()
+			return open.Get() || a.showManual || a.pairTarget != ""
+		}, func(expanded bool) {
+			if !expanded {
+				components.Button(p, "输入对方配对码", false, false, func() { open.Set(true) })
+				return
+			}
+			ui.Show(func() bool { a.revision.Get(); return a.showManual }, func() {
+				ui.TextInput(a.manual).Placeholder("对方 IP 或 IP:端口").OnSubmit(a.pairByCode).Style(s.Height(39), s.Width(s.Fill)).Label("对方 IP 和端口")
+			})
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.TextInput(a.pairCode).
+					Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(s.Height(40), s.Grow(1), s.MinWidth(0)).
+					Label("对方配对码")
+				components.Button(p, "配对", true, false, a.pairByCode).Style(s.Height(40)).Style(s.Radius(20)).
+					Disabled(func() bool { a.revision.Get(); return a.pairOp != nil || strings.TrimSpace(a.pairCode.Get()) == "" })
+			})
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				if a.canScanQR() {
+					components.Button(p, "粘贴配对链接", false, false, a.pastePairLink)
+				}
+				components.Button(p, "收起", false, false, func() {
+					a.showManual, a.pairTarget = false, ""
+					open.Set(false)
+					a.invalidate()
+				})
+			})
 		})
 	})
 }

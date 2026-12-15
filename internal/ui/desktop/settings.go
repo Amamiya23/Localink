@@ -17,7 +17,14 @@ import (
 
 // Release builds can provide these values with go build -ldflags -X.
 var ReleasesURL string
-var License = "待定（开源发布前确定）"
+var License string
+
+// Windows draws hidden-title-bar controls independently of the MyGo view.
+func (a *App) syncButtonsTheme() {
+	if a.setButtonsTheme != nil {
+		a.setButtonsTheme(mygo.ThemeSource(setting[string](a.settings, "ui.theme")))
+	}
+}
 
 func (a *App) refreshSettings() {
 	a.settingsRevision++
@@ -39,6 +46,7 @@ func (a *App) refreshSettings() {
 			}
 			stealthChanged := setting[bool](a.settings, "network.stealth_mode") != setting[bool](settings, "network.stealth_mode")
 			a.settings = settings
+			a.syncButtonsTheme()
 			if stats && err == nil {
 				a.stats = usage
 			}
@@ -93,63 +101,81 @@ func (a *App) settingsView(p theme.Palette) {
 				a.toggle(p, "desktop.close_to_tray", "关闭窗口时最小化至托盘", "", false, nil)
 			})
 			settingsGroup(p, "传输与存储", func() {
-				a.numericSetting(p, "storage.thumb_cache_limit_mb", "缩略图缓存上限",
-					"已用 "+components.Size(a.stats.ThumbnailBytes), "MiB", []int64{100, 200, 500, 1024})
 				receive := setting[string](a.settings, "storage.receive_dir")
-				settingsRow(p, "接收文件目录", receive, true, func() {
-					components.OutlinedButton(p, "恢复默认", func() { a.set("storage.receive_dir", platform.DefaultReceiveDir()) })
+				settingsRow(p, "接收文件夹", receive, true, func() {
+					if receive != platform.DefaultReceiveDir() {
+						components.OutlinedButton(p, "恢复默认", func() { a.set("storage.receive_dir", platform.DefaultReceiveDir()) })
+					}
 					components.OutlinedButton(p, "更改", func() {
-						a.choose(mygo.OpenDialogOptions{Title: "接收文件目录", DefaultPath: receive, Directory: true,
+						a.choose(mygo.OpenDialogOptions{Title: "接收文件夹", DefaultPath: receive, Directory: true,
 							CreateDirectories: true}, func(paths []string) error {
 							a.main(func() { a.set("storage.receive_dir", paths[0]) })
 							return nil
 						})
 					})
 				})
-				a.numericSetting(p, "storage.safety_valve_min_free_gb", "磁盘空间安全阀",
-					"低于剩余空间下限时暂停自动拉取", "GB", []int64{1, 5, 10, 20})
-				a.numericSetting(p, "storage.safety_valve_max_file_gb", "单文件上限", "", "GB", []int64{0, 1, 5, 10})
-				settingsRow(p, "清除缓存", "", false, func() {
-					components.OutlinedButton(p, "清除", func() {
-						a.do("清除缓存", func() error {
-							if err := a.engine.ClearCache(); err != nil {
-								return err
-							}
-							a.main(func() {
-								a.toast.Show("缓存已清除")
-								a.refreshSettings()
-							})
-							return nil
-						})
-					}).Label("清除缓存")
+				a.numericSetting(p, "storage.safety_valve_max_file_gb", "自动下载文件大小上限", "", "GB", []int64{0, 1, 5, 10})
+				settingsRow(p, "存储管理", "", false, func() {
+					theme.Technical(ui.Text(components.Size(a.stats.DownloadedBytes+a.stats.ThumbnailBytes+a.stats.StagingBytes))).Style(style.FontSize(theme.MetadataSize), style.TextColor(p.TextSecondary))
+					components.OutlinedButton(p, "管理", a.manageStorage).Label("管理存储")
 				})
 			})
-			settingsGroup(p, "网络与安全", func() {
-				a.toggle(p, "network.stealth_mode", "隐身模式", "仅已信任设备可见", false, nil)
+			settingsGroup(p, "隐私与网络", func() {
+				a.toggle(p, "network.stealth_mode", "隐身模式", "不在附近设备中显示", false, nil)
 				if setting[bool](a.settings, "network.stealth_mode") {
-					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已信任设备局域网重连探测", "", false, nil).
+					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已配对设备发现我", "", false, nil).
 						Style(components.RevealTransition)
 				}
-				a.toggle(p, "network.prefer_physical_nic", "物理网卡优先", "排除 VPN / TUN 虚拟网卡", false, nil)
-				port := strconv.Itoa(a.engine.Port())
-				settingsRow(p, "本机 SPKI 指纹", a.identity.Fingerprint+" · 端口 "+port, true, func() {
-					components.OutlinedButton(p, "复制指纹", func() { a.copyText(a.identity.DeviceID) }).Label("复制本机 SPKI 指纹")
-					components.OutlinedButton(p, "复制端口", func() { a.copyText(port) }).Label("复制当前监听端口")
-				})
+				a.toggle(p, "network.prefer_physical_nic", "排除虚拟网卡", "", false, nil)
 			})
 			settingsGroup(p, "关于", func() {
-				settingsRow(p, "当前版本 "+Version, "开源协议 · "+License, false, func() {
-					components.OutlinedButton(p, "检查更新", func() {
-						if ReleasesURL == "" {
-							a.toast.Show("尚未配置发布地址")
-							return
+				license := ""
+				if License != "" {
+					license = "开源协议 · " + License
+				}
+				settingsRow(p, "Localink "+Version, license, false, func() {
+					components.OutlinedButton(p, "连接信息", func() {
+						a.modal = func() {
+							components.ConnectionInfo(p, a.identity.DeviceID, a.engine.Port(), a.copyText, a.closeModal)
 						}
-						a.fail("打开 Releases 页面", mygo.Shell.OpenExternal(ReleasesURL))
+						a.invalidate()
 					})
+					if ReleasesURL != "" {
+						components.OutlinedButton(p, "检查更新", func() {
+							a.fail("检查更新", mygo.Shell.OpenExternal(ReleasesURL))
+						})
+					}
 				})
 			})
 		})
 	})
+}
+
+func (a *App) manageStorage() {
+	a.modal = func() {
+		p := theme.Resolve(setting[string](a.settings, "ui.theme"), ui.Current().Theme().Dark)
+		components.Modal(p, "存储管理", 440, a.closeModal, func() {
+			a.numericSetting(p, "storage.safety_valve_min_free_gb", "最低剩余空间",
+				"空间不足时暂停自动下载", "GB", []int64{1, 5, 10, 20})
+			a.numericSetting(p, "storage.thumb_cache_limit_mb", "缩略图缓存上限",
+				"", "MiB", []int64{100, 200, 500, 1024})
+			settingsRow(p, "缩略图缓存", components.Size(a.stats.ThumbnailBytes), true, func() {
+				components.OutlinedButton(p, "清除缓存", func() {
+					a.do("清除缓存", func() error {
+						if err := a.engine.ClearCache(); err != nil {
+							return err
+						}
+						a.main(func() {
+							a.toast.Show("缓存已清除")
+							a.refreshSettings()
+						})
+						return nil
+					})
+				})
+			})
+		})
+	}
+	a.invalidate()
 }
 
 func settingsGroup(p theme.Palette, title string, body func()) {

@@ -223,7 +223,9 @@ func (a *App) header(p theme.Palette) {
 					ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(p.GreenSolid)).Label("在线")
 				}
 				ui.Text(d.DisplayName).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(168), style.FontSize(16), style.FontWeight(600))
-				theme.Technical(ui.Text(endpoint(d))).Style(style.MinWidth(0), style.FontSize(theme.MetadataSize), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.TextSecondary))
+				if !d.online {
+					ui.Text(endpoint(d)).Style(style.MinWidth(0), style.FontSize(theme.MetadataSize), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.TextSecondary))
+				}
 			}
 		})
 		if a.page != settingsPage {
@@ -311,7 +313,7 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 		a.empty(p, "没有匹配的内容", "", nil)
 		return
 	case s.query == "" && a.page == allPage && len(a.devices) == 0:
-		a.empty(p, "在另一台设备上打开 Localink 扫码配对", "", func() {
+		a.empty(p, "在另一台设备上也打开 Localink", "", func() {
 			components.Button(p, "添加第一台设备", true, false, a.openPair)
 		})
 		return
@@ -319,7 +321,7 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 		a.empty(p, "正在加载…", "", nil)
 		return
 	case len(cards) == 0 && a.page != allPage:
-		a.empty(p, fmt.Sprintf("已与 %s 建立加密局域网连接", a.device(a.page).DisplayName), "拖入文件或直接输入发送", nil)
+		a.empty(p, "拖入文件或输入消息", "", nil)
 		return
 	case len(cards) == 0:
 		a.empty(p, "暂无内容", "", nil)

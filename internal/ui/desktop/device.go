@@ -32,7 +32,7 @@ func (a *App) deviceDetails(d device) {
 				theme.Technical(ui.Text(net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort)))).
 					Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary)).Selectable()
 			}
-			ui.Text("SPKI 指纹").Style(s.FontWeight(650))
+			ui.Text("设备指纹").Style(s.FontWeight(650))
 			theme.Technical(ui.Text(d.DeviceID)).Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary)).Selectable()
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				components.Button(p, "复制指纹", false, false, func() { a.copyText(d.DeviceID) })

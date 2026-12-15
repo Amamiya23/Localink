@@ -314,7 +314,7 @@ func loadPhoto(path string) (image.Image, error) {
 
 func (a *App) copyPhoto(att storage.Attachment) {
 	if !available(att) {
-		a.toast.Show("请先拉取原图")
+		a.toast.Show("请先下载原图")
 		a.invalidate()
 		return
 	}

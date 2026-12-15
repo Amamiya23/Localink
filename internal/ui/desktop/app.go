@@ -44,6 +44,7 @@ type App struct {
 	run              func(func())
 	post             func(func())
 	window           *mygo.Window
+	setButtonsTheme  func(mygo.ThemeSource)
 	tray             *mygo.Tray
 	trayID           string
 	canLaunchAtLogin bool
@@ -112,6 +113,10 @@ func (a *App) Open(instanceID string) {
 		TitleBarStyle: style, TitleBarHeight: titlebarHeight, Content: ui.View(a.view),
 		BackgroundColor: "light-dark(#fcfcfd, #111113)",
 	})
+	if runtime.GOOS == "windows" {
+		a.setButtonsTheme = a.window.SetWindowButtonsTheme
+		a.syncButtonsTheme()
+	}
 	a.window.OnFileDrop(func(e *mygo.FileDropEvent) { a.drop(e.Paths) })
 	a.window.OnClose(func(e *mygo.CloseEvent) {
 		if a.ctx.Err() != nil {
@@ -264,11 +269,11 @@ func (a *App) applyEvents(events []engine.Event) {
 		progress = a.page != settingsPage && a.feedHasTransfer(events)
 	}
 	if safety {
-		const title = "已触发磁盘空间保护"
+		const title = "部分文件未自动下载"
 		a.toast.Show(title)
 		if a.window != nil {
 			n := mygo.NewNotification(mygo.NotificationOptions{ID: "localink-disk-protection", Title: title,
-				Body: "在会话中仍可手动拉取文件。", Silent: true})
+				Body: "在会话中仍可手动下载文件。", Silent: true})
 			a.run(func() {
 				if err := n.Show(); err != nil {
 					log.Printf("Localink notification: %v", err)

@@ -19,7 +19,7 @@ func (a *App) openFile(att storage.Attachment) {
 
 func (a *App) reveal(att storage.Attachment) {
 	if !available(att) {
-		a.toast.Show("请先拉取文件")
+		a.toast.Show("请先下载文件")
 		a.invalidate()
 		return
 	}
@@ -27,7 +27,7 @@ func (a *App) reveal(att storage.Attachment) {
 }
 
 func (a *App) pull(att storage.Attachment) {
-	a.do("拉取文件", func() error { return a.engine.DownloadAttachment(att.AttID) })
+	a.do("下载文件", func() error { return a.engine.DownloadAttachment(att.AttID) })
 }
 
 func (a *App) relink(att storage.Attachment) {
@@ -106,7 +106,7 @@ func (a *App) fileDrag(b ui.Element, att storage.Attachment, click func()) {
 					if available(att) {
 						a.startFileDrag(att, press)
 					} else {
-						a.toast.Show("请先拉取到本地后再拖出")
+						a.toast.Show("请先下载到本地后再拖出")
 						a.invalidate()
 					}
 				}

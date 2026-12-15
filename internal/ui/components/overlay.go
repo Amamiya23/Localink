@@ -7,12 +7,13 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"localink/internal/core/identity"
 	"localink/internal/ui/theme"
 )
 
 // BindBackdrop keeps the tint and dialog outside the blurred page.
 func BindBackdrop(page ui.Element, p theme.Palette, open func() bool, changed func(bool)) {
-	const radius = 8
+	const radius = 5
 	// Keep the scrim below the dialog when unrelated app state changes.
 	visible := ui.NewMemo(open)
 	sigma := ui.AnimateTo(func() float32 {
@@ -49,7 +50,7 @@ func Modal(p theme.Palette, title string, width float32, close func(), body func
 			OnClick(close).Style(dialogTransition)
 		layer.OverlayShortcut(0, ui.KeyEscape, close)
 		layer.Children(func() {
-			ui.Column().Style(s.Width(width), s.MaxWidth(func() float32 { return max(0, size.Get().Width-48) }), s.MaxHeight(func() float32 { return max(0, size.Get().Height-48) }), s.Padding(18), s.Gap(14), s.Align(s.Stretch), s.Radius(16), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: p.Shadow})).
+			ui.Column().Style(s.Width(width), s.MaxWidth(func() float32 { return max(0, size.Get().Width-48) }), s.MaxHeight(func() float32 { return max(0, size.Get().Height-48) }), s.Padding(18), s.Gap(14), s.Align(s.Stretch), s.Radius(16), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Color: p.Shadow})).
 				OnClick(func() {}).Children(func() {
 				ui.Row().Style(s.Height(32), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
@@ -60,6 +61,23 @@ func Modal(p theme.Palette, title string, width float32, close func(), body func
 				})
 			})
 		})
+	})
+}
+
+func ConnectionInfo(p theme.Palette, deviceID string, port int, copyText func(string), close func()) {
+	Modal(p, "本机连接信息", 360, close, func() {
+		field := func(label, display, value string) {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+					ui.Text(label).Style(s.TextColor(p.TextSecondary), s.FontSize(theme.MetadataSize))
+					theme.Technical(ui.Text(display)).Selectable()
+				})
+				IconButton(p, Copy, 32, "复制"+label, false, false, func() { copyText(value) })
+			})
+		}
+		number := fmt.Sprint(port)
+		field("监听端口", number, number)
+		field("设备指纹", identity.ShortFingerprint(deviceID), deviceID)
 	})
 }
 
@@ -86,24 +104,38 @@ const (
 )
 
 func DiagnosticModal(p theme.Palette, kind Diagnostic, close, retry func()) {
-	title := "局域网连接排障"
-	var steps []string
+	diagnosticModal(p, kind, close, retry, nil)
+}
+
+func DiscoveryModal(p theme.Palette, close, retry, manual func()) {
+	diagnosticModal(p, DiscoveryHelp, close, retry, manual)
+}
+
+func diagnosticModal(p theme.Palette, kind Diagnostic, close, retry, manual func()) {
+	title, action := "找不到设备", "重新搜索"
 	switch kind {
 	case AllTimeout:
-		title = "连接全部超时"
-		steps = []string{"确认两台设备连接同一个局域网，避开访客 Wi-Fi。", "在路由器设置中关闭 AP 隔离或客户端隔离。", "确认防火墙允许对方访问 Localink 当前监听端口。"}
+		title, action = "连接全部超时", "重试"
 	case ConnectionRefused:
-		title = "对方拒绝连接"
-		steps = []string{"确认对方已启动 Localink，并打开添加设备弹窗。", "核对对方监听端口，在电脑防火墙中允许 Localink 的专用网络入站连接。"}
-	default:
-		steps = []string{"两台设备需连接同一个局域网。访客 Wi-Fi 或 AP 隔离可能阻止设备互访。", "在电脑防火墙中允许 Localink 的专用网络入站连接，再刷新附近设备。"}
+		title, action = "对方拒绝连接", "重试"
 	}
 	Modal(p, title, 430, close, func() {
-		for i, step := range steps {
-			ui.Textf("%d. %s", i+1, step).Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
+		step := func(text string) {
+			ui.Text(text).Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
 		}
-		ui.Row().Style(s.Justify(s.End)).Children(func() {
-			Button(p, "重试", true, false, retry)
+		step("1. 确认两台设备连到同一 Wi-Fi 或局域网。")
+		step("2. 在另一台设备上打开 Localink，进入「添加设备」。")
+		more := ui.NewSignal(false)
+		ToolButton(p, ChevronDown, "更多排查方法", func() { more.Set(!more.Peek()) }).Style(s.AlignSelf(s.Start))
+		ui.Show(more.Get, func() {
+			step("避开访客 Wi-Fi，检查路由器是否启用了 AP 隔离或客户端隔离。")
+			step("检查电脑防火墙是否允许 Localink 在专用网络接收入站连接。可在「设置 → 关于 → 连接信息」核对监听端口。")
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			if manual != nil {
+				Button(p, "手动输入 IP", false, false, manual)
+			}
+			Button(p, action, true, false, retry)
 		})
 	})
 }
@@ -248,7 +280,7 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 						ui.Text(frame.Status).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
 					}
 					if canLoad {
-						Button(p, "拉取原图", false, false, func() { actions.Load(photo) }).Style(s.Height(40))
+						Button(p, "下载原图", false, false, func() { actions.Load(photo) }).Style(s.Height(40))
 					}
 				})
 			}

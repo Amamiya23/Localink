@@ -24,6 +24,7 @@ type pairingView struct {
 	input      string
 	manualAddr string
 	manualOpen bool
+	codeOpen   bool
 	selected   string
 	target     netip.AddrPort
 	until      time.Time
@@ -271,7 +272,7 @@ func (a *App) pairView(p theme.Palette) {
 			}
 		})
 		ui.Column().Style(s.Gap(8), s.Align(s.Stretch)).Children(func() {
-			pairSectionLabel(p, "扫码或输入验证码配对")
+			pairSectionLabel(p, "使用手机扫码配对")
 			ui.Row().Style(s.Padding(10), s.Gap(10), s.Align(s.Center), s.Radius(12), s.Background(p.BGSidebar), s.BorderWidth(1), s.BorderColor(p.Divider)).Children(func() {
 				const qrSize, qrPadding = 144, 6
 				ui.Column().Style(s.Width(qrSize), s.Height(qrSize), s.Padding(qrPadding), s.NoShrink(true), s.Radius(9), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Paper)).Label("本机配对二维码").Children(func() {
@@ -292,8 +293,18 @@ func (a *App) pairView(p theme.Palette) {
 		if v.err != nil {
 			ui.Text(pairingError(v.err)).Key("pair-error").Style(s.FontSize(13), s.TextColor(p.RedText))
 		}
-		components.ToolButton(p, components.Info, "AP 隔离与防火墙排障", func() {
-			a.diagnostics(components.DiscoveryHelp, a.probe)
+		components.ToolButton(p, components.Info, "找不到设备？", func() {
+			a.modal = func() {
+				components.DiscoveryModal(p, a.closeModal, func() {
+					a.closeModal()
+					a.probe()
+				}, func() {
+					v.codeOpen, v.manualOpen = true, true
+					v.selected, v.target = "", netip.AddrPort{}
+					a.closeModal()
+				})
+			}
+			a.invalidate()
 		}).Style(s.AlignSelf(s.Start), s.Height(28))
 	})
 }
@@ -355,6 +366,13 @@ func (a *App) pairCodeControls(p theme.Palette, v *pairingView, seconds *ui.Sign
 				components.IconButton(p, components.Refresh, 26, "刷新配对码", false, false, a.refreshPair)
 			})
 		})
+		if !v.codeOpen {
+			components.ToolButton(p, components.ChevronDown, "输入对方配对码", func() {
+				v.codeOpen = true
+				a.invalidate()
+			}).Style(s.AlignSelf(s.Start))
+			return
+		}
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			input := ui.NewSignal(v.input)
 			theme.Technical(ui.TextInput(input).OnChange(func() { v.input = input.Peek() }).OnSubmit(a.connect).Placeholder("输入对方 4 位配对码").Label("对方配对码或配对链接")).Style(s.Grow(1), s.MinWidth(0), s.Height(34), s.FontSize(theme.ControlSize), s.Padding(0, 8), s.Radius(7), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle))
@@ -365,14 +383,19 @@ func (a *App) pairCodeControls(p theme.Palette, v *pairingView, seconds *ui.Sign
 			components.Button(p, label, true, false, a.connect).Style(s.Height(34), s.Radius(7)).
 				Disabled(func() bool { return v.operation != nil || strings.TrimSpace(input.Get()) == "" })
 		})
-		components.ToolButton(p, components.ChevronDown, "局域网未发现？手动输入 IP", func() {
-			v.manualOpen = !v.manualOpen
-			a.invalidate()
-		}).Style(s.AlignSelf(s.Start), s.Height(28), s.Padding(0, 4)).Selected(v.manualOpen)
 		if v.manualOpen {
 			addr := ui.NewSignal(v.manualAddr)
 			theme.Technical(ui.TextInput(addr).OnChange(func() { v.manualAddr = addr.Peek() }).OnSubmit(a.connect).Placeholder("对方 IP（如 192.168.1.105）").Label("对方 IP")).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(33), s.FontSize(theme.ControlSize), s.Padding(0, 8), s.Radius(7), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), components.RevealTransition)
 		}
+		label := "收起配对码输入"
+		if v.manualOpen {
+			label = "关闭手动输入"
+		}
+		components.ToolButton(p, components.Close, label, func() {
+			v.manualOpen, v.codeOpen = false, false
+			v.selected, v.target = "", netip.AddrPort{}
+			a.invalidate()
+		}).Style(s.AlignSelf(s.Start), s.Height(28), s.Padding(0, 4))
 	})
 }
 
@@ -436,6 +459,7 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 								v.selected, v.target = "", netip.AddrPort{}
 							} else {
 								v.selected, v.target = ad.DeviceID, target
+								v.codeOpen, v.manualOpen = true, false
 							}
 							a.invalidate()
 						})
@@ -447,11 +471,10 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 						components.Icon(icon, 16, p.TextSecondary)
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 							ui.Text(ad.DisplayName).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(600))
-							theme.Technical(ui.Text(target.Addr().String())).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
+							if selected {
+								theme.Technical(ui.Text(target.Addr().String())).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
+							}
 						})
-						if ad.Pairable {
-							components.StateBadge(p, components.Neutral, "可输码")
-						}
 					})
 					components.Button(p, "配对", true, false, func() { a.requestPair(ad) }).
 						Label("配对 " + ad.DisplayName).Style(s.Radius(7)).Disabled(v.operation != nil)
