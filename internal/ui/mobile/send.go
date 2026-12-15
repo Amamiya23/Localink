@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	native "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/mobilebridge"
@@ -13,42 +14,44 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) composer(c *ui.Context, p theme.Palette, peer string) {
+func (a *App) composer(p theme.Palette, peer string) {
 	draft := a.drafts[peer]
 	if draft == nil {
-		draft = new(string)
+		draft = ui.NewSignal("")
 		a.drafts[peer] = draft
 	}
-	ui.Row(c.Key(peer)).Height(54).Shrink(0).Padding(5, 7, 5, 9).Gap(7).Radius(27).AlignItems(ui.Center).
-		Border(1, p.BorderSubtle).Background(p.BGSurface).Children(func() {
-		components.TintedButton(c, p, "粘贴", p.AccentSoft, p.TextPrimary, false, func() { a.paste(peer, draft) }).
-			Height(34).Radius(17).Shrink(0)
+	ui.Row().Key(peer).Style(s.Height(54), s.NoShrink(true), s.Padding(5, 7, 5, 9), s.Gap(7), s.Radius(27), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface)).Children(func() {
+		components.TintedButton(p, "粘贴", p.AccentSoft, p.TextPrimary, false, func() { a.paste(peer, draft) }).
+			Style(s.Height(34), s.Radius(17), s.NoShrink(true))
 		send := func() { a.sendText(peer, draft, false) }
-		input := ui.TextInput(c, draft).Grow(1).MinWidth(0).Height(40).Padding(0).FontSize(15).
-			Background(ui.Transparent).Border(0, ui.Transparent).Label("消息输入").Lang("zh-CN").
-			Placeholder("发送给 " + a.peerName(peer) + "…").OnSubmit(send)
-		label, icon, action := "添加附件", components.Paperclip, func() {
-			a.picker = true
-			a.sheetOffset = ui.Point{}
-		}
-		if strings.TrimSpace(*draft) != "" {
-			label, icon, action = "发送", components.Send, send
-		}
-		circleAction(c, p, label, icon, 38, action).Disabled(input.Composing())
+		input := ui.TextInput(draft)
+		input.
+			Placeholder("发送给 "+a.peerName(peer)+"…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(0), s.FontSize(15), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("消息输入").Lang("zh-CN")
+
+		ui.DynamicOn(func() bool { return strings.TrimSpace(draft.Get()) != "" }, func(hasText bool) {
+			label, icon, action := "添加附件", components.Paperclip, func() {
+				a.picker = true
+				a.invalidate()
+			}
+			if hasText {
+				label, icon, action = "发送", components.Send, send
+			}
+			circleAction(p, label, icon, 38, action).Disabled(input.Composing)
+		})
 	})
 }
 
-func circleAction(c *ui.Context, p theme.Palette, label string, icon *ui.SVG, size float32, action func()) ui.Element {
-	button := ui.ButtonBase(c.Key(label)).Size(size, size).Shrink(0).Radius(size / 2).Label(label).
-		FocusRingColor(p.BlueFocus).AlignItems(ui.Center).Justify(ui.Center).OnClick(action)
+func circleAction(p theme.Palette, label string, icon *ui.SVG, size float32, action func()) ui.Element {
+	button := ui.ButtonBase().Key(label).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center)).Label(label).
+		FocusRingColor(p.BlueFocus).OnClick(action)
 	return components.ControlFeedback(button, p.Accent, p.AccentHover, p.AccentHover, false, .95).Children(func() {
-		components.Icon(c, icon, 17, p.AccentFG)
+		components.Icon(icon, 17, p.AccentFG)
 	})
 }
 
 func (a *App) openQuick() {
 	a.quick = true
-	a.sheetOffset = ui.Point{}
+	defer a.invalidate()
 	a.target = ""
 	best := int64(-1)
 	for _, row := range a.conversations {
@@ -73,78 +76,72 @@ func (a *App) openQuick() {
 
 func (a *App) closeSheet() {
 	a.quick, a.picker = false, false
-	a.sheetOffset = ui.Point{}
 	a.sheetDragging = false
+	a.invalidate()
 }
 
-func (a *App) drawSheet(c *ui.Context, p theme.Palette, bottom float32) {
-	ui.Overlay(c, func() {
-		layer := ui.Column(c).Absolute().Top(0).Left(0).Fill().Modal().Label("发送面板").
-			Justify(ui.End).AlignItems(ui.Center).OnClick(a.closeSheet)
-		escape := layer.OverlayShortcut(0, ui.KeyEscape)
+func (a *App) drawSheet(p theme.Palette) {
+	c := ui.Current()
+	ui.Overlay(func() {
+		layer := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Align(s.Center)).Modal().Label("发送面板").
+			OnClick(a.closeSheet)
+		layer.OverlayShortcut(0, ui.KeyEscape, a.closeSheet).OverlayShortcut(0, ui.KeyBack, a.closeSheet)
 		layer.Children(func() {
-			panel := ui.Column(c).FillWidth().MaxWidth(430).Padding(6, 16, 16+bottom).Gap(11).Radius(28).
-				Background(p.BGSurface).Border(1, p.BorderSubtle).Shadow(0, 4, 16, 0, p.Shadow).
-				AlignItems(ui.Stretch).OnClick(func() {}).Transition(ui.ElementTransition{
-				Duration: 180 * time.Millisecond, ExitDuration: 140 * time.Millisecond,
-				Enter: &ui.Motion{Y: 28, Opacity: .1}, Exit: &ui.Motion{Y: 28, Opacity: .1},
-			})
-			panel.Draggable(&a.sheetOffset, ui.DraggableOptions{
-				Axis: ui.Vertical, Bounds: &ui.Rect{H: 330},
+			panel := ui.Column().Style(s.Width(s.Fill), s.MaxWidth(430), s.Gap(11), s.Radius(28), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: p.Shadow}), s.Align(s.Stretch),
+				s.Padding(6, 16, 16, 16), s.PaddingBottom(func() float32 { return 16 + c.SafeArea().Get().Bottom }),
+				s.Enter(s.Y(28), s.Opacity(.1)), s.Exit(s.Y(28), s.Opacity(.1)),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, ExitDuration: 140 * time.Millisecond})).OnClick(func() {})
+			panel.Draggable(ui.NewSignal(ui.Point{}), ui.DraggableOptions{
+				Axis: s.Vertical, Bounds: &ui.Rect{H: 330},
 				Snap: func(point ui.Point) ui.Point {
 					if point.Y >= 75 {
 						a.closeSheet()
-						c.Invalidate()
 					}
 					return ui.Point{}
 				},
 			}).Children(func() {
-				handle := ui.Row(c).Height(20).AlignItems(ui.Center).Justify(ui.Center).Label("下拉关闭")
-				a.swipeSheet(c, handle)
+				handle := ui.Row().Style(s.Height(20), s.Align(s.Center), s.Justify(s.Center)).Label("下拉关闭")
+				a.swipeSheet(handle)
 				handle.Children(func() {
-					ui.Box(c).Size(36, 4).Radius(2).Background(p.BorderStrong)
+					ui.Box().Style(s.Width(36), s.Height(4), s.Radius(2), s.Background(p.BorderStrong))
 				})
 				title, peer := "选择附件", a.peer
 				if a.quick {
 					title, peer = "快速发送", a.target
 				}
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(21).Bold().Grow(1)
-					components.IconButton(c, p, components.Close, 32, "关闭"+title, true, false, a.closeSheet).Radius(16)
+				ui.Row().Style(s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(21), s.FontWeight(s.Bold), s.Grow(1))
+					components.IconButton(p, components.Close, 32, "关闭"+title, true, false, a.closeSheet).Style(s.Radius(16))
 				})
 				if a.quick {
-					a.targets(c, p)
+					a.targets(p)
 				}
-				ui.Row(c).FillWidth().Gap(9).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
 					if a.quick {
-						sheetAction(c, p, "粘贴发送", components.Copy, true, peer != "", func() { a.paste(peer, nil) })
+						sheetAction(p, "粘贴发送", components.Copy, true, peer != "", func() { a.paste(peer, nil) })
 					}
-					sheetAction(c, p, "相册媒体", components.Picture, false, peer != "", func() { a.choose(peer, true) })
-					sheetAction(c, p, "选择文件", components.File, false, peer != "", func() { a.choose(peer, false) })
+					sheetAction(p, "相册媒体", components.Picture, false, peer != "", func() { a.choose(peer, true) })
+					sheetAction(p, "选择文件", components.File, false, peer != "", func() { a.choose(peer, false) })
 				})
 				if a.quick {
-					ui.Row(c).Height(62).Padding(9, 12).Gap(8).Radius(16).Background(p.BGSidebar).AlignItems(ui.Center).Children(func() {
-						send := func() { a.sendText(peer, &a.quickText, true) }
-						ui.TextInput(c, &a.quickText).Grow(1).MinWidth(0).Padding(0).Height(40).Background(ui.Transparent).
-							Border(0, ui.Transparent).Label("快捷文本").Placeholder("输入文本或链接…").Lang("zh-CN").OnSubmit(send)
-						components.Button(c, p, "发送", true, false, send).Radius(18).
-							Disabled(peer == "" || strings.TrimSpace(a.quickText) == "")
+					ui.Row().Style(s.Height(62), s.Padding(9, 12), s.Gap(8), s.Radius(16), s.Background(p.BGSidebar), s.Align(s.Center)).Children(func() {
+						send := func() { a.sendText(peer, a.quickText, true) }
+						ui.TextInput(a.quickText).
+							Placeholder("输入文本或链接…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Height(40), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("快捷文本").Lang("zh-CN")
+						components.Button(p, "发送", true, false, send).Style(s.Radius(18)).
+							Disabled(func() bool { return peer == "" || strings.TrimSpace(a.quickText.Get()) == "" })
 					})
 					if len(a.pendingShares) != 0 {
-						components.Button(c, p, "发送系统分享", true, false, func() { a.sendShare(peer) }).Disabled(peer == "")
+						components.Button(p, "发送系统分享", true, false, func() { a.sendShare(peer) }).Disabled(peer == "")
 					}
 				}
 			})
 		})
-		if escape {
-			a.closeSheet()
-			c.Invalidate()
-		}
 	})
 }
 
-func (a *App) swipeSheet(c *ui.Context, handle ui.Element) {
-	for _, touch := range handle.Touches() {
+func (a *App) swipeSheet(handle ui.Element) {
+	handle.OnTouch(func(touch ui.Touch) {
 		switch touch.Phase {
 		case ui.TouchBegan:
 			if !a.sheetDragging {
@@ -155,67 +152,65 @@ func (a *App) swipeSheet(c *ui.Context, handle ui.Element) {
 				a.sheetDragging = false
 				if touch.Phase == ui.TouchEnded && touch.Y-a.sheetTouch.Y >= 60 {
 					a.closeSheet()
-					c.Invalidate()
 				}
 			}
 		}
-	}
+	})
 }
 
-func (a *App) targets(c *ui.Context, p theme.Palette) {
-	ui.Text(c, "发送给").FontSize(12).TextColor(p.TextSecondary)
+func (a *App) targets(p theme.Palette) {
+	ui.Text("发送给").Style(s.FontSize(12), s.TextColor(p.TextSecondary))
 	if len(a.conversations) == 0 {
-		ui.Text(c, "还没有已配对设备").FontSize(14).TextColor(p.TextSecondary)
+		ui.Text("还没有已配对设备").Style(s.FontSize(14), s.TextColor(p.TextSecondary))
 		return
 	}
-	ui.ScrollHorizontal(c).FillWidth().Height(40).Scrollbars(false).Children(func() {
-		ui.Row(c).Height(38).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(40)).Scrollbars(false).Children(func() {
+		ui.Row().Style(s.Height(38), s.Gap(8), s.Align(s.Center)).Children(func() {
 			for _, row := range a.conversations {
 				peer := row.PeerDeviceID
-				button := ui.ButtonBase(c.Key(peer)).Height(34).Padding(0, 10).Gap(6).Radius(17).Shrink(0).
-					Label("发送给 " + row.PeerDisplayName).AlignItems(ui.Center).FocusRingColor(p.BlueFocus).OnClick(func() { a.target = peer })
+				button := ui.ButtonBase().Key(peer).Style(s.Height(34), s.Padding(0, 10), s.Gap(6), s.Radius(17), s.NoShrink(true), s.Align(s.Center)).Label("发送给 " + row.PeerDisplayName).FocusRingColor(p.BlueFocus).OnClick(func() { a.target = peer; a.invalidate() })
 				bg, fg := p.BGSidebar, p.TextPrimary
 				if peer == a.target {
 					bg, fg = p.Accent, p.AccentFG
 				}
-				button.Background(bg).Children(func() {
-					statusDot(c, p, a.online[peer])
-					components.Icon(c, components.DeviceIcon(row.PeerDeviceType), 13, fg)
-					ui.Text(c, row.PeerDisplayName).FontSize(13).TextColor(fg)
+				button.Style(s.Background(bg)).Children(func() {
+					statusDot(p, a.online[peer])
+					components.Icon(components.DeviceIcon(row.PeerDeviceType), 13, fg)
+					ui.Text(row.PeerDisplayName).Style(s.FontSize(13), s.TextColor(fg))
 				})
 			}
 		})
 	})
 }
 
-func sheetAction(c *ui.Context, p theme.Palette, label string, icon *ui.SVG, accent, enabled bool, action func()) {
+func sheetAction(p theme.Palette, label string, icon *ui.SVG, accent, enabled bool, action func()) {
 	bg, fg := p.BGSidebar, p.TextPrimary
 	if accent {
 		bg, fg = p.AccentSoft, p.TextPrimary
 	}
-	button := ui.ButtonBase(c.Key(label)).Grow(1).MinWidth(0).Height(76).Radius(16).Disabled(!enabled).
-		Label(label).AlignItems(ui.Center).Justify(ui.Center).FocusRingColor(p.BlueFocus).OnClick(action)
+	button := ui.ButtonBase().Key(label).Style(s.Grow(1), s.MinWidth(0), s.Height(76), s.Radius(16), s.Align(s.Center), s.Justify(s.Center)).Disabled(!enabled).
+		Label(label).FocusRingColor(p.BlueFocus).OnClick(action)
 	components.ControlFeedback(button, bg, p.BGHover, p.BGActive, false, .97).Children(func() {
-		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			components.Icon(c, icon, 20, fg)
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
+		ui.Column().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			components.Icon(icon, 20, fg)
+			ui.Text(label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg))
 		})
 	})
 }
 
-func (a *App) sendText(peer string, draft *string, quick bool) {
-	text := *draft
+func (a *App) sendText(peer string, draft *ui.Signal[string], quick bool) {
+	text := draft.Peek()
 	if peer == "" || strings.TrimSpace(text) == "" || a.engine == nil {
 		return
 	}
-	*draft = ""
+	draft.Set("")
 	a.work("发送消息", func() error {
 		_, err := a.engine.SendText(a.ctx, peer, text)
 		a.post(func() {
-			if err != nil && *draft == "" {
-				*draft = text
+			if err != nil && draft.Peek() == "" {
+				draft.Set(text)
 			}
-			if err == nil && quick && a.quick && a.target == peer && *draft == "" {
+			if err == nil && quick && a.quick && a.target == peer && draft.Peek() == "" {
 				a.closeSheet()
 				a.notify("已发送给 " + a.peerName(peer))
 			}
@@ -252,7 +247,7 @@ func (a *App) choose(peer string, media bool) {
 	})
 }
 
-func (a *App) paste(peer string, draft *string) {
+func (a *App) paste(peer string, draft *ui.Signal[string]) {
 	if peer == "" || a.engine == nil {
 		return
 	}
@@ -286,7 +281,7 @@ func (a *App) paste(peer string, draft *string) {
 		case len(image) != 0:
 			_, err = a.engine.SendClipboardImage(a.ctx, peer, image)
 		case strings.TrimSpace(payload.Text) != "" && draft != nil:
-			a.post(func() { *draft += payload.Text })
+			a.post(func() { draft.Set(draft.Peek() + payload.Text) })
 			return nil
 		case strings.TrimSpace(payload.Text) != "":
 			_, err = a.engine.SendText(a.ctx, peer, payload.Text)

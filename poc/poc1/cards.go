@@ -9,20 +9,20 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *application) bubble(c *ui.Context, p *palette, m *message) {
-	ui.Row(c).FillWidth().Padding(4, 12).Children(func() {
+func (a *application) bubble(p *palette, m *message) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 12)).Children(func() {
 		bg := p.bgSurface
 		if m.local {
-			ui.Spacer(c)
+			ui.Spacer()
 			bg = p.bgSidebar
 		}
-		ui.Column(c).Width(508).MinWidth(0).Padding(10, 12).Gap(7).AlignItems(ui.Stretch).
-			Background(bg).Border(1, p.borderSubtle).Radius(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Column().Style(s.Width(508), s.MinWidth(0), s.Padding(10, 12), s.Gap(7), s.Align(s.Stretch), s.Background(bg), s.BorderWidth(1), s.BorderColor(p.borderSubtle), s.Radius(10)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				label := "样本"
 				if m.local {
 					label = "本机"
@@ -30,27 +30,27 @@ func (a *application) bubble(c *ui.Context, p *palette, m *message) {
 				if m.id == compoundID {
 					label = "复合测试"
 				}
-				ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(p.textSecondary)
-				ui.Text(c, fmt.Sprintf("#%04d", m.id)).Font("monospace").FontSize(12).TextColor(p.textSecondary)
+				ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.textSecondary))
+				ui.Textf("#%04d", m.id).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.textSecondary))
 			})
 			if m.body != "" {
-				a.body(c, p, m.body)
+				a.body(p, m.body)
 			}
 			if len(m.links)+len(m.codes) != 0 {
-				a.actions(c, p, m)
+				a.actions(p, m)
 			}
 			if m.file != nil {
-				a.fileCard(c, p, *m.file)
+				a.fileCard(p, *m.file)
 			}
 			for _, row := range m.gallery {
-				a.galleryRow(c, p, m.photos, row)
+				a.galleryRow(p, m.photos, row)
 			}
 		})
 	})
 }
 
-func (a *application) body(c *ui.Context, p *palette, text string) {
-	body := ui.Column(c).MinWidth(0).AlignItems(ui.Stretch).Selectable().
+func (a *application) body(p *palette, text string) {
+	body := ui.Column().Style(s.MinWidth(0), s.Align(s.Stretch)).Selectable().
 		CopyData(func(parts []ui.SelectedText) transfer.Data {
 			selected := make([]string, 0, len(parts))
 			for _, part := range parts {
@@ -62,37 +62,34 @@ func (a *application) body(c *ui.Context, p *palette, text string) {
 			return transfer.TextData(strings.Join(selected, "\n"))
 		})
 	body.Children(func() {
-		ui.Text(c, text).MinWidth(0).FontSize(14).LineHeight(1.45).Lang("zh-CN").
-			TextColor(p.textPrimary).SelectionColor(p.blueBG)
+		ui.Text(text).Style(s.MinWidth(0), s.FontSize(14), s.LineHeight(1.45), s.TextColor(p.textPrimary), s.SelectionColor(p.blueBG)).Lang("zh-CN")
+
 	})
-	selection := body.SelectedTexts()
-	wasSelected := ui.Local(body, "selection", func() bool { return false })
-	if len(selection) != 0 && !*wasSelected {
-		a.note("正文 · 已划选文字")
-		c.Invalidate()
-	}
-	*wasSelected = len(selection) != 0
+	ui.Watch(func() bool { return len(body.SelectedTexts()) != 0 }, func(selected, _ bool) {
+		if selected {
+			a.note("正文 · 已划选文字")
+		}
+	})
 }
 
-func (a *application) actions(c *ui.Context, p *palette, m *message) {
+func (a *application) actions(p *palette, m *message) {
 	for _, link := range m.links {
 		// A Link with no default URL keeps the link role and keyboard behavior.
-		ui.Link(c.Key(link), link, "").TextColor(p.blueText).FocusRingColor(p.blueFocus).
-			MinWidth(0).SingleLine().Ellipsis("…").OnClick(func() {
-			if err := mygo.Shell.OpenExternal(link); err != nil {
-				a.fail("打开链接", err)
-				return
-			}
-			a.note("已打开链接 · " + link)
-		})
+		ui.Link(link, "").Key(link).Style(s.TextColor(p.blueText), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).FocusRingColor(p.blueFocus).
+			OnClick(func() {
+				if err := mygo.Shell.OpenExternal(link); err != nil {
+					a.fail("打开链接", err)
+					return
+				}
+				a.note("已打开链接 · " + link)
+			})
 	}
 	if len(m.codes) == 0 {
 		return
 	}
-	ui.Row(c).Wrap().Gap(6).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 		for _, code := range m.codes {
-			b := ui.ButtonBase(c.Key(code)).Height(31).Padding(0, 9).Radius(16).
-				AlignItems(ui.Center).Background(p.blueBG).Border(1, ui.Transparent).FocusRingColor(p.blueFocus).
+			b := ui.ButtonBase().Key(code).Style(s.Height(31), s.Padding(0, 9), s.Radius(16), s.Align(s.Center), s.Background(p.blueBG), s.BorderWidth(1), s.BorderColor(s.Transparent)).FocusRingColor(p.blueFocus).
 				Label("复制验证码 " + code).OnClick(func() {
 				if err := mygo.Clipboard.Write(transfer.TextData(code)); err != nil {
 					a.fail("复制验证码", err)
@@ -101,11 +98,14 @@ func (a *application) actions(c *ui.Context, p *palette, m *message) {
 				a.note("验证码 · 已复制")
 				a.feedback("已复制")
 			})
-			if b.Pressed() || (!a.freeze && b.Hovered()) {
-				b.Border(1, p.blueFocus)
-			}
+			b.Style(s.Dynamic(func() s.Attr {
+				if a.freeze.Get() {
+					return s.Hover(s.BorderColor(s.Transparent))
+				}
+				return s.Hover(s.BorderColor(p.blueFocus))
+			}), s.Pressed(s.BorderColor(p.blueFocus)))
 			b.Children(func() {
-				ui.Text(c, code+"  ⧉").Font("monospace").FontSize(19).Bold().TextColor(p.blueText)
+				ui.Text(code+"  ⧉").Style(s.Font("monospace"), s.FontSize(19), s.FontWeight(s.Bold), s.TextColor(p.blueText))
 			})
 		}
 	})
@@ -116,13 +116,12 @@ type filePress struct {
 	x, y        float32
 }
 
-func (a *application) fileCard(c *ui.Context, p *palette, file attachment) {
+func (a *application) fileCard(p *palette, file attachment) {
 	statusBG, statusText := p.greenBG, p.greenText
 	if file.state == remoteOnly {
 		statusBG, statusText = p.amberBG, p.amberText
 	}
-	ui.Row(c).Height(fileHeight).AlignItems(ui.Center).Gap(6).Padding(0, 7, 0, 0).
-		Background(p.bgSidebar).Border(1, p.borderSubtle).Radius(8).Children(func() {
+	ui.Row().Style(s.Height(fileHeight), s.Align(s.Center), s.Gap(6), s.Padding(0, 7, 0, 0), s.Background(p.bgSidebar), s.BorderWidth(1), s.BorderColor(p.borderSubtle), s.Radius(8)).Children(func() {
 		open := func() {
 			if file.state == remoteOnly {
 				a.remoteFeedback()
@@ -132,11 +131,10 @@ func (a *application) fileCard(c *ui.Context, p *palette, file attachment) {
 				a.note("已请求打开 · " + file.name)
 			}
 		}
-		card := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Padding(0, 8).
-			Gap(8).AlignItems(ui.Center).Label("打开文件 " + file.name).
-			Cursor(ui.CursorGrab).FocusRingColor(p.blueFocus)
+		card := ui.ButtonBase().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorGrab)).Label("打开文件 " + file.name).
+			FocusRingColor(p.blueFocus)
 		// The gesture lives with the keyed list row, across paint passes.
-		press := ui.Local(card, "press", func() filePress { return filePress{} })
+		press := &filePress{}
 		card.OnClick(func() {
 			if !press.moved {
 				open()
@@ -146,44 +144,42 @@ func (a *application) fileCard(c *ui.Context, p *palette, file attachment) {
 			if ev.Kind == ui.InputKeyDown && !press.down {
 				press.moved = false
 			}
-		}).HandleInput(func(ev ui.InputEvent) bool {
-			return a.fileInput(ev, press, file, p)
+		}).OnPointer(func(ev ui.PointerEvent) {
+			a.fileInput(ev, press, file, p)
 		})
-		switch {
-		case press.down && !press.moved:
-			card.Background(p.bgActive)
-		case !a.freeze && card.Hovered():
-			card.Background(p.bgHover)
-		}
+		card.Style(s.Dynamic(func() s.Attr {
+			if a.freeze.Get() {
+				return s.Hover(s.Background(s.Transparent))
+			}
+			return s.Hover(s.Background(p.bgHover))
+		}), s.Pressed(s.Background(p.bgActive)))
 		card.Children(func() {
-			ui.Box(c).Size(16, 22).Shrink(0).Draw(func(painter *ui.Painter, rect ui.Rect) {
+			ui.Box().Style(s.Width(16), s.Height(22), s.NoShrink(true)).Draw(func(painter *ui.Painter, rect ui.Rect) {
 				for y := float32(5); y <= 15; y += 5 {
 					for x := float32(4); x <= 9; x += 5 {
 						painter.Fill(ui.Rect{X: rect.X + x, Y: rect.Y + y, W: 2, H: 2}, p.textSecondary, 1)
 					}
 				}
 			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, file.name).MinWidth(0).SingleLine().Ellipsis("…").FontWeight(600).TextColor(p.textPrimary)
-				ui.Text(c, fileSize(file.size)).SingleLine().Font("monospace").FontSize(11).TextColor(p.textSecondary)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(file.name).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600), s.TextColor(p.textPrimary))
+				ui.Text(fileSize(file.size)).Style(s.SingleLine(true), s.Font("monospace"), s.FontSize(11), s.TextColor(p.textSecondary))
 			})
-			ui.Text(c, string(file.state)).Shrink(0).SingleLine().Padding(3, 6).Radius(6).
-				Background(statusBG).Font("monospace").FontSize(10).TextColor(statusText)
+			ui.Text(string(file.state)).Style(s.NoShrink(true), s.SingleLine(true), s.Padding(3, 6), s.Radius(6), s.Background(statusBG), s.Font("monospace"), s.FontSize(10), s.TextColor(statusText))
 		})
 		if file.state != remoteOnly {
-			chip(c, p, "在文件夹中显示", false, func() { a.reveal(file) })
+			chip(p, "在文件夹中显示", false, func() { a.reveal(file) })
 		}
 	})
 }
 
-func (a *application) fileInput(ev ui.InputEvent, press *filePress, file attachment, p *palette) bool {
+func (a *application) fileInput(ev ui.PointerEvent, press *filePress, file attachment, p *palette) {
 	switch ev.Kind {
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		if ev.Button == 0 {
 			*press = filePress{down: true, x: ev.X, y: ev.Y}
-			return true
 		}
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if press.down {
 			dx, dy := ev.X-press.x, ev.Y-press.y
 			if !press.moved && dx*dx+dy*dy >= 16 {
@@ -194,18 +190,14 @@ func (a *application) fileInput(ev ui.InputEvent, press *filePress, file attachm
 					a.startFileDrag(file, p, press)
 				}
 			}
-			return true
 		}
-	case ui.InputPointerUp:
+	case ui.PointerRelease:
 		if press.down && ev.Button == 0 {
 			press.down = false
-			if ev.Canceled {
-				press.moved = false
-			}
-			return true
 		}
+	case ui.PointerCancel:
+		*press = filePress{}
 	}
-	return false
 }
 
 func (a *application) remoteFeedback() {
@@ -236,7 +228,6 @@ func (a *application) startFileDrag(file attachment, p *palette, press *filePres
 			default:
 				a.note("拖出结束 · 未放置")
 			}
-			a.win.Invalidate()
 		},
 	})
 	if err != nil {
@@ -246,7 +237,7 @@ func (a *application) startFileDrag(file attachment, p *palette, press *filePres
 
 func dragPreview(p *palette) image.Image {
 	img := image.NewRGBA(image.Rect(0, 0, 34, 40))
-	fill := func(r image.Rectangle, c ui.Color) {
+	fill := func(r image.Rectangle, c s.Color) {
 		src := image.NewUniform(color.NRGBA{R: c.R, G: c.G, B: c.B, A: c.A})
 		draw.Draw(img, r, src, image.Point{}, draw.Src)
 	}
@@ -278,18 +269,16 @@ func fileSize(bytes int64) string {
 	}
 }
 
-func (a *application) galleryRow(c *ui.Context, p *palette, photos []*photo, row galleryRow) {
-	ui.Row(c).Gap(galleryGap).Height(row.height).Children(func() {
+func (a *application) galleryRow(p *palette, photos []*photo, row galleryRow) {
+	ui.Row().Style(s.Gap(galleryGap), s.Height(row.height)).Children(func() {
 		for i := row.first; i < row.first+row.count; i++ {
 			photo := photos[i]
-			b := ui.ButtonBase(c.Key(i)).Size(row.width, row.height).Shrink(0).Clip().Radius(8).
-				Background(p.bgHover).FocusRingColor(p.blueFocus).Label("预览 " + photo.name).
-				OnClick(func() { a.preview = lightbox{photos: photos, index: i, zoom: 1} })
+			b := ui.ButtonBase().Key(i).Style(s.Width(row.width), s.Height(row.height), s.NoShrink(true), s.Overflow(s.Clip), s.Radius(8), s.Background(p.bgHover)).FocusRingColor(p.blueFocus).Label("预览 " + photo.name).
+				OnClick(func() { a.preview.Set(lightbox{photos: photos, index: i, zoom: ui.NewSignal(float32(1))}) })
 			b.Children(func() {
-				ui.Image(c, photo.bitmap).Fill().Fit(ui.Cover)
+				ui.Image(photo.bitmap).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 				if i == 3 && len(photos) > 4 {
-					ui.Text(c, fmt.Sprintf("+%d", len(photos)-4)).Absolute().Right(7).Bottom(7).
-						Padding(4, 8).Radius(6).Background(dark.accentFG).TextColor(dark.accent)
+					ui.Textf("+%d", len(photos)-4).Style(s.Position(s.Absolute), s.Right(7), s.Bottom(7), s.Padding(4, 8), s.Radius(6), s.Background(dark.accentFG), s.TextColor(dark.accent))
 				}
 			})
 		}

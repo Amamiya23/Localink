@@ -4,13 +4,13 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,25 +23,23 @@ type application struct {
 	win      *mygo.Window
 	tray     *mygo.Tray
 	quitting bool
-	palette  *palette
+	palette  *ui.Signal[*palette]
+	ctx      *ui.Context
 
 	messages []message
-	visible  []int
-	filter   filter
-	list     ui.ListState
-	scroll   ui.ScrollState
-	lastY    float32
-	quietAt  time.Time
-	freeze   bool
+	visible  *ui.Signal[[]int]
+	filter   *ui.Signal[filter]
+	list     *ui.ListElement[int, int]
+	scroll   *ui.ScrollState
+	freeze   *ui.Signal[bool]
 
-	draft     string
-	composing bool
-	beforeIME string
-	event     string
-	eventBad  bool
-	toast     string
-	toastEnd  time.Time
-	preview   lightbox
+	draft       *ui.Signal[string]
+	composing   bool
+	event       *ui.Signal[string]
+	eventBad    *ui.Signal[bool]
+	toast       *ui.Signal[string]
+	cancelToast func()
+	preview     *ui.Signal[lightbox]
 }
 
 func main() {
@@ -81,9 +79,19 @@ func run() error {
 }
 
 func newApplication(messages []message) *application {
-	a := &application{messages: messages, palette: &light, event: "就绪"}
-	a.visible = matchingIndices(messages, all)
-	return a
+	return &application{
+		messages: messages,
+		palette:  ui.NewSignal(&light),
+		event:    ui.NewSignal("就绪"),
+		visible:  ui.NewSignalFunc(matchingIndices(messages, all), nil),
+		filter:   ui.NewSignal(filter(all)),
+		scroll:   ui.NewScrollState(),
+		draft:    ui.NewSignal(""),
+		toast:    ui.NewSignal(""),
+		eventBad: ui.NewSignal(false),
+		preview:  ui.NewSignalFunc(lightbox{}, nil),
+		freeze:   ui.NewSignal(false),
+	}
 }
 
 func (a *application) open() {
@@ -134,187 +142,191 @@ func (a *application) show(event string) {
 	}
 	a.win.Focus()
 	a.note(event)
-	a.win.Invalidate()
 }
 
 func (a *application) note(event string) {
-	a.event, a.eventBad = event, false
+	a.event.Set(event)
+	a.eventBad.Set(false)
 }
 
 func (a *application) fail(action string, err error) {
 	log.Printf("%s: %v", action, err)
-	a.event, a.eventBad = action+"失败 · "+err.Error(), true
+	a.event.Set(action + "失败 · " + err.Error())
+	a.eventBad.Set(true)
 }
 
 func (a *application) feedback(text string) {
-	a.toast = text
-	a.toastEnd = time.Time{}
+	if a.cancelToast != nil {
+		a.cancelToast()
+	}
+	a.toast.Set(text)
+	a.cancelToast = a.ctx.After(1500*time.Millisecond, func() { a.toast.Set("") })
 }
 
-func (a *application) view(c *ui.Context) {
-	p := a.palette
-	c.SetTheme(p.widgets)
-	if dy := math.Abs(float64(a.scroll.Y - a.lastY)); dy > .5 {
-		a.quietAt = c.Now().Add(160 * time.Millisecond)
-		a.lastY = a.scroll.Y
-	}
-	a.freeze = c.Now().Before(a.quietAt)
-	if a.freeze {
-		c.After(a.quietAt.Sub(c.Now()))
-	}
+func (a *application) view() {
+	a.ctx = ui.Current()
+	ui.Dynamic(func() { a.layout(a.palette.Get()) })
+	ui.Dynamic(a.drawLightbox)
+	ui.Dynamic(a.drawToast)
+}
 
-	root := ui.Column(c).Fill().Background(p.bgApp)
-	over := root.FileDragOver()
-	if paths := root.DroppedFiles(); len(paths) != 0 {
-		a.queueDrop(paths)
-	}
+func (a *application) layout(p *palette) {
+	a.ctx.SetTheme(p.widgets)
+	over := ui.NewSignal(false)
+
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.bgApp))
+	root.OnFileDragOver(over.Set).OnFileDrop(a.queueDrop)
 	root.Children(func() {
-		a.titleBar(c, p)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.sidebar(c, p)
-			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-				a.toolbar(c, p)
-				a.feed(c, p)
-				a.composer(c, p)
+		ui.Dynamic(func() { a.titleBar(p) })
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			a.sidebar(p)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
+				a.toolbar(p)
+				a.feed(p)
+				a.composer(p)
 			})
 		})
-		if over && !a.preview.open() {
-			ui.Box(c).Absolute().Top(50).Right(8).Bottom(8).Left(8).
-				Background(alpha(p.blueBG, 0xd9)).Border(2, p.blueFocus).BorderStyle(ui.BorderDashed).
-				Radius(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "松手添加本地文件").FontSize(18).Bold().TextColor(p.blueText)
+		ui.Show(func() bool { return over.Get() && !a.preview.Get().open() }, func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Top(50), s.Right(8), s.Bottom(8), s.Left(8), s.Background(alpha(p.blueBG, 0xd9)), s.BorderWidth(2), s.BorderColor(p.blueFocus), s.BorderStyle(s.Dashed), s.Radius(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text("松手添加本地文件").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(p.blueText))
 			})
-		}
+		})
 	})
-	a.drawLightbox(c)
-	a.drawToast(c)
 }
 
-func alpha(color ui.Color, opacity uint8) ui.Color {
+func alpha(color s.Color, opacity uint8) s.Color {
 	color.A = opacity
 	return color
 }
 
-func (a *application) titleBar(c *ui.Context, p *palette) {
-	bar := c.TitleBar()
+func (a *application) titleBar(p *palette) {
+	c := ui.Current()
+	bar := c.TitleBar().Get()
 	left := bar.Left
 	if runtime.GOOS == "darwin" {
 		left = max(left, 76)
 	}
-	ui.Row(c).Height(max(42, bar.Height, bar.Bottom)).Shrink(0).
-		AlignItems(ui.Center).Background(p.bgSidebar).Padding(0, bar.Right+10, 0, left+12).
+	ui.Row().Style(s.Height(max(42, bar.Height, bar.Bottom)), s.NoShrink(true), s.Align(s.Center), s.Background(p.bgSidebar), s.Padding(0, bar.Right+10, 0, left+12)).
 		Children(func() {
-			ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Text(c, "Localink").FontSize(15).Bold().TextColor(p.textPrimary)
+			ui.Row().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
+				ui.Text("Localink").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(p.textPrimary))
 			})
 			label := "深色"
 			if p.key == "dark" {
 				label = "浅色"
 			}
-			chip(c, p, label, false, func() {
-				a.palette = &dark
+			chip(p, label, false, func() {
 				if p.key == "dark" {
-					a.palette = &light
+					a.palette.Set(&light)
+				} else {
+					a.palette.Set(&dark)
 				}
 			})
 		})
 }
 
-func (a *application) sidebar(c *ui.Context, p *palette) {
-	ui.Column(c).Width(196).Shrink(0).Padding(16, 12).Gap(12).Background(p.bgSidebar).
-		AlignItems(ui.Stretch).Children(func() {
-		ui.Row(c).Height(38).Padding(0, 10).Gap(9).AlignItems(ui.Center).
-			Background(p.bgActive).Radius(8).Children(func() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(p.greenSolid)
-			ui.Text(c, "本机验证").FontWeight(600).TextColor(p.textPrimary)
+func (a *application) sidebar(p *palette) {
+	ui.Column().Style(s.Width(196), s.NoShrink(true), s.Padding(16, 12), s.Gap(12), s.Background(p.bgSidebar), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(s.Height(38), s.Padding(0, 10), s.Gap(9), s.Align(s.Center), s.Background(p.bgActive), s.Radius(8)).Children(func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(p.greenSolid))
+			ui.Text("本机验证").Style(s.FontWeight(600), s.TextColor(p.textPrimary))
 		})
-		ui.Column(c).Grow(1).DragWindow()
-		ui.Text(c, "PoC-1").FontSize(12).Font("monospace").TextColor(p.textSecondary).DragWindow()
+		ui.Column().Style(s.Grow(1)).DragWindow()
+		ui.Text("PoC-1").Style(s.FontSize(12), s.Font("monospace"), s.TextColor(p.textSecondary)).DragWindow()
 	})
 }
 
-func (a *application) toolbar(c *ui.Context, p *palette) {
-	ui.Column(c).Padding(10, 12, 6).Gap(7).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-			for i, label := range filters {
-				f := filter(i)
-				chip(c, p, label, f == a.filter, func() { a.setFilter(f) }).Selected(f == a.filter)
-			}
-			ui.Spacer(c)
-			chip(c, p, "顶部", false, func() { a.list.ScrollTo(0, ui.Start) })
-			chip(c, p, "底部", false, a.list.ScrollToEnd)
-			chip(c, p, "复合气泡", false, func() {
+func (a *application) toolbar(p *palette) {
+	ui.Column().Style(s.Padding(10, 12, 6, 12), s.Gap(7), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Dynamic(func() {
+				active := a.filter.Get()
+				for i, label := range filters {
+					f := filter(i)
+					chip(p, label, f == active, func() { a.setFilter(f) }).Selected(f == active)
+				}
+			})
+			ui.Spacer()
+			chip(p, "顶部", false, func() { a.list.ScrollTo(0, s.Start) })
+			chip(p, "底部", false, func() { a.list.ScrollToEnd() })
+			chip(p, "复合气泡", false, func() {
 				a.setFilter(all)
-				a.list.ScrollTo(compoundID-1, ui.Start)
+				a.list.ScrollTo(compoundID-1, s.Start)
 			})
 		})
-		ui.Row(c).FillWidth().Height(27).Padding(0, 8).Gap(8).Radius(5).
-			Background(p.bgSidebar).AlignItems(ui.Center).Children(func() {
-			fg := p.textSecondary
-			if a.eventBad {
-				fg = p.redText
+		ui.Row().Style(s.Width(s.Fill), s.Height(27), s.Padding(0, 8), s.Gap(8), s.Radius(5), s.Background(p.bgSidebar), s.Align(s.Center)).Children(func() {
+			fg := func() s.Color {
+				if a.eventBad.Get() {
+					return p.redText
+				}
+				return p.textSecondary
 			}
-			ui.Text(c, a.event).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12).TextColor(fg)
-			ui.Text(c, fmt.Sprintf("%d / %d", len(a.visible), len(a.messages))).
-				Shrink(0).Font("monospace").FontSize(12).TextColor(p.textSecondary)
+			ui.Text(a.event).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(fg))
+			ui.Text(func() string { return fmt.Sprintf("%d / %d", len(a.visible.Get()), len(a.messages)) }).
+				Style(s.NoShrink(true), s.Font("monospace"), s.FontSize(12), s.TextColor(p.textSecondary))
 		})
 	})
 }
 
 func (a *application) setFilter(f filter) {
-	if f != a.filter {
-		a.filter = f
-		a.visible = matchingIndices(a.messages, f)
-		a.list.ScrollTo(0, ui.Start)
+	if f != a.filter.Peek() {
+		a.filter.Set(f)
+		a.visible.Set(matchingIndices(a.messages, f))
+		a.list.ScrollTo(0, s.Start)
 	}
 }
 
-func (a *application) feed(c *ui.Context, p *palette) {
-	ui.List(c, &a.list, len(a.visible)).
-		ItemKey(func(i int) any { return a.messages[a.visible[i]].id }).
-		TrackScroll(&a.scroll).Grow(1).MinHeight(0).FillWidth().Label("消息列表").
-		Rows(func(r ui.ListRow) {
-			a.bubble(r.Context, p, &a.messages[a.visible[r.Index]])
-		})
+func (a *application) feed(p *palette) {
+	a.list = ui.List(a.visible, func(i int) int { return a.messages[i].id }, func(i int, _ ui.ListRow) {
+		a.bubble(p, &a.messages[i])
+	})
+	a.list.TrackScroll(a.scroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Label("消息列表")
+	ui.Watch(a.scroll.Y, func(y, lastY float32) {
+		if y != lastY {
+			a.freeze.Set(true)
+			ui.OnCleanup(a.ctx.After(160*time.Millisecond, func() { a.freeze.Set(false) }))
+		} else {
+			a.freeze.Set(false)
+		}
+	})
 }
 
-func (a *application) composer(c *ui.Context, p *palette) {
-	ui.Row(c).Height(98).Padding(8, 12, 10).Gap(8).Shrink(0).
-		Background(p.bgSidebar).AlignItems(ui.End).Children(func() {
-		field := ui.TextArea(c, &a.draft).Grow(1).MinWidth(0).FillHeight().
-			Label("消息输入").Placeholder("输入消息").Lang("zh-CN").
-			Background(p.bgSurface).Border(1, p.borderStrong).TextColor(p.textPrimary)
-		field.OnTextKey(func(k ui.TextKey) bool {
-			if k.Key != ui.KeyEnter || k.Mods != 0 {
-				return false
-			}
-			if a.send(k.Text()) {
-				k.SetText("")
-			}
-			return true
-		})
-		composing := field.Composing()
-		switch {
-		case composing && !a.composing:
-			a.note("IME · 组合输入中")
-		case !composing && a.composing && a.draft != a.beforeIME:
-			a.note("IME · 已上屏")
-		case !composing && a.composing:
-			a.note("IME · 组合结束")
-		}
-		if composing != a.composing {
-			c.Invalidate() // The diagnostics strip precedes the composer.
-		}
-		a.composing = composing
-		a.beforeIME = a.draft
-		button := ui.PrimaryButton(c, "发送").Width(66).Height(32).Justify(ui.Center).
-			OnClick(func() {
-				if !composing && a.send(a.draft) {
-					a.draft = ""
+func (a *application) composer(p *palette) {
+	ui.Row().Style(s.Height(98), s.Gap(8), s.NoShrink(true), s.Background(p.bgSidebar), s.Align(s.End), s.Padding(8, 12, 10, 12)).
+		Children(func() {
+			field := ui.TextArea(a.draft).Placeholder("输入消息")
+			field.Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(p.bgSurface), s.BorderWidth(1), s.BorderColor(p.borderStrong), s.TextColor(p.textPrimary)).Label("消息输入").Lang("zh-CN")
+
+			field.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key != ui.KeyEnter || k.Mods != 0 {
+					return false
 				}
+				if a.send(k.Text()) {
+					k.SetText("")
+				}
+				return true
 			})
-		button.Disabled(composing)
-	})
+			var beforeIME string
+			ui.Watch(field.Composing, func(composing, previous bool) {
+				switch {
+				case composing:
+					beforeIME = a.draft.Peek()
+					a.note("IME · 组合输入中")
+				case previous && a.draft.Peek() != beforeIME:
+					a.note("IME · 已上屏")
+				case previous:
+					a.note("IME · 组合结束")
+				}
+				a.composing = composing
+			})
+			button := ui.PrimaryButton("发送").Style(s.Width(66), s.Height(32), s.Justify(s.Center)).
+				OnClick(func() {
+					if !field.Composing() && a.send(a.draft.Peek()) {
+						a.draft.Set("")
+					}
+				})
+			button.Disabled(field.Composing)
+		})
 }
 
 func (a *application) send(text string) bool {
@@ -331,9 +343,9 @@ func (a *application) appendMessages(messages []message) {
 		m.id, m.local = len(a.messages)+1, true
 		a.messages = append(a.messages, m)
 	}
-	a.setFilter(all)
-	a.visible = matchingIndices(a.messages, a.filter)
-	a.list.ScrollToEnd()
+	a.filter.Set(all)
+	a.visible.Set(matchingIndices(a.messages, all))
+	a.list.ScrollTo(len(a.messages)-1, s.End)
 }
 
 func (a *application) queueDrop(paths []string) {
@@ -350,41 +362,31 @@ func (a *application) queueDrop(paths []string) {
 			}
 			messages = append(messages, m)
 		}
-		mygo.RunOnMain(func() {
+		a.ctx.Post(func() {
 			if len(messages) > 0 {
 				a.appendMessages(messages)
 			}
 			a.note(fmt.Sprintf("拖入 · 已添加 %d 项", len(messages)))
 			if failed > 0 {
-				a.event += fmt.Sprintf(" · %d 项无法读取", failed)
-				a.eventBad = true
+				a.event.Set(a.event.Peek() + fmt.Sprintf(" · %d 项无法读取", failed))
+				a.eventBad.Set(true)
 			}
-			a.win.Invalidate()
 		})
 	}()
 }
 
-func (a *application) drawToast(c *ui.Context) {
-	if a.toast == "" {
+func (a *application) drawToast() {
+	if a.toast.Get() == "" {
 		return
 	}
-	if a.toastEnd.IsZero() {
-		a.toastEnd = c.Now().Add(1500 * time.Millisecond)
-	}
-	if !c.Now().Before(a.toastEnd) {
-		a.toast = ""
-		return
-	}
-	c.After(a.toastEnd.Sub(c.Now()))
-	p := a.palette
-	if a.preview.open() {
+	p := a.palette.Get()
+	if a.preview.Get().open() {
 		p = &dark
 	}
-	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Left(12).Right(12).Bottom(108).Justify(ui.Center).
+	ui.Overlay(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(108), s.Justify(s.Center)).
 			Children(func() {
-				ui.Text(c, a.toast).FontSize(13).FontWeight(550).Padding(9, 14).
-					Radius(10).Background(p.accent).TextColor(p.accentFG)
+				ui.Text(a.toast).Style(s.FontSize(13), s.FontWeight(550), s.Padding(9, 14), s.Radius(10), s.Background(p.accent), s.TextColor(p.accentFG))
 			})
 	})
 }

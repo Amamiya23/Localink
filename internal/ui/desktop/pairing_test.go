@@ -32,10 +32,11 @@ func TestDesktopNearbyPairRequest(t *testing.T) {
 			a, b := testApp(t, sender), testApp(t, receiver)
 			from := ui.NewTester(a.view, 960, 700)
 			frames := 0
-			to := ui.NewTester(func(c *ui.Context) { frames++; b.view(c) }, 960, 700)
+			to := ui.NewTester(func() { frames++; b.view() }, 960, 700)
 			click(t, from, "添加第一台设备")
 			a.nearby = []discovery.Advertisement{{DeviceID: receiverID.DeviceID, DisplayName: "接收设备",
 				DeviceType: "desktop", Port: receiver.Port(), CandidateIPs: []string{"127.0.0.1"}}}
+			a.invalidate()
 			from.Frame()
 			if action == "confirm" {
 				click(t, to, "设置")
@@ -107,7 +108,7 @@ func TestDesktopNearbyPairRequest(t *testing.T) {
 			to.Advance(time.Second)
 			before := frames
 			to.Advance(2 * time.Second)
-			if frames != before || to.FramePending() {
+			if frames != before || to.FrameRequested() {
 				t.Fatalf("idle receiver rebuilt %d frames in two seconds", frames-before)
 			}
 		})

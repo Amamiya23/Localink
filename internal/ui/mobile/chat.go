@@ -4,11 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"fmt"
+
 	"image"
 	"image/png"
 	"io"
-	"math"
 	"net"
 	"os"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	native "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/mobilebridge"
@@ -24,77 +24,96 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) chat(c *ui.Context, p theme.Palette) {
+func (a *App) chat(p theme.Palette) {
 	peer := a.peer
-	d := a.deviceInfo[peer]
-	endpoint := "离线"
-	if a.online[peer] {
-		endpoint = "在线"
-		if d.LastKnownIP != "" {
-			endpoint += " · " + net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort))
+	ui.Dynamic(func() {
+		a.revision.Get()
+		d := a.deviceInfo[peer]
+		endpoint := "离线"
+		if a.online[peer] {
+			endpoint = "在线"
+			if d.LastKnownIP != "" {
+				endpoint += " · " + net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort))
+			}
 		}
-	}
-	a.header(c, p, a.peerName(peer), endpoint, func() { a.navigate(a.returnTab) }, func() {
-		a.searchButton(c, p, "搜索此会话")
-		components.IconButton(c, p, components.More, 36, "更多设备操作", true, false, func() { a.deviceMenu(peer) }).Radius(18)
+		a.header(p, a.peerName(peer), endpoint, func() { a.navigate(a.returnTab) }, func() {
+			a.searchButton(p, "搜索此会话")
+			components.IconButton(p, components.More, 36, "更多设备操作", true, false, func() { a.deviceMenu(peer) }).Style(s.Radius(18))
+		})
 	})
-	a.searchField(c, p)
-	a.timeline(c, p)
-	a.composer(c, p, peer)
+	a.searchField(p)
+	a.timeline(p)
+	a.composer(p, peer)
 }
 
-func (a *App) timeline(c *ui.Context, p theme.Palette) {
-	if math.Abs(float64(a.scroll.Y-a.lastY)) > .5 {
-		a.lastY, a.quietUntil = a.scroll.Y, c.Now().Add(160*time.Millisecond)
-	}
-	a.quiet = c.Now().Before(a.quietUntil)
-	if a.quiet {
-		c.After(a.quietUntil.Sub(c.Now()))
-	}
-	chat := a.page == chatScreen && a.searched == ""
-	if a.feedErr != nil {
-		a.empty(c, p, "读取内容失败", false, func() {
-			components.Button(c, p, "重试", false, false, a.refreshFeed)
+func (a *App) timeline(p theme.Palette) {
+	type state struct{ empty, error, chat, more bool }
+	ui.DynamicOn(func() state {
+		a.revision.Get()
+		return state{len(a.feed) == 0, a.feedErr != nil, a.page == chatScreen && a.searched == "", a.feedMore}
+	}, func(state) {
+		chat := a.page == chatScreen && a.searched == ""
+		if a.feedErr != nil {
+			a.empty(p, "读取内容失败", false, func() {
+				components.Button(p, "重试", false, false, a.refreshFeed)
+			})
+			return
+		}
+		if len(a.feed) == 0 {
+			ui.Dynamic(func() {
+				a.revision.Get()
+				text := "暂无内容"
+				switch {
+				case a.query != "" && (a.searched != a.wanted || !a.searchDue.IsZero()):
+					text = "正在搜索…"
+				case a.query != "":
+					text = "没有匹配的内容"
+				case chat:
+					text = "粘贴内容或选择文件发送给 " + a.peerName(a.peer)
+				}
+				a.empty(p, text, false, nil)
+			})
+			return
+		}
+		container := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))
+		container.Children(func() {
+			if a.feedMore && chat {
+				a.loadMore(p, "加载更早的内容")
+			}
+			scroll := a.scroll
+			quiet := ui.NewSignal(false)
+			components.BindScrollQuiet(scroll, quiet)
+			list := ui.List(func() []feedCard { a.revision.Get(); return a.feed }, func(card feedCard) string { return card.MsgID }, func(card feedCard, _ ui.ListRow) {
+				ui.Dynamic(func() {
+					a.card(p, card, chat, quiet)
+				})
+			})
+			a.list = list
+			list.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
+			ui.Effect(func() {
+				a.revision.Get()
+				if a.scrollTo >= 0 {
+					list.ScrollTo(a.scrollTo, a.scrollAlign)
+					a.scrollTo = -1
+				}
+			})
+			if a.feedMore && !chat {
+				a.loadMore(p, "加载更多")
+			}
 		})
-		return
-	}
-	if len(a.feed) == 0 {
-		text := "暂无内容"
-		switch {
-		case a.query != "" && (a.searched != a.wanted || !a.searchDue.IsZero()):
-			text = "正在搜索…"
-		case a.query != "":
-			text = "没有匹配的内容"
-		case chat:
-			text = "粘贴内容或选择文件发送给 " + a.peerName(a.peer)
-		}
-		a.empty(c, p, text, false, nil)
-		return
-	}
-	container := ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	container.Children(func() {
-		if a.feedMore && chat {
-			a.loadMore(c, p, "加载更早的内容")
-		}
-		ui.List(c, &a.list, len(a.feed)).Grow(1).MinHeight(0).FillWidth().Padding(6, 0).TrackScroll(&a.scroll).
-			Label("内容列表").ItemKey(func(i int) any { return a.feed[i].MsgID }).Rows(func(row ui.ListRow) {
-			a.card(row.Context, p, a.feed[row.Index], chat)
-		})
-		if a.feedMore && !chat {
-			a.loadMore(c, p, "加载更多")
-		}
 	})
 }
 
-func (a *App) loadMore(c *ui.Context, p theme.Palette, label string) {
-	components.Button(c, p, label, false, false, func() {
+func (a *App) loadMore(p theme.Palette, label string) {
+	components.Button(p, label, false, false, func() {
 		a.feedLimit += 60
 		a.list.HoldPlace()
 		a.refreshFeed()
-	}).AlignSelf(ui.Center)
+	}).Style(s.AlignSelf(s.Center))
 }
 
-func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
+func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[bool]) {
+	c := ui.Current()
 	local := card.OriginDeviceID == a.self
 	if a.engine != nil {
 		var unverified []string
@@ -106,25 +125,24 @@ func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
 		}
 		a.engine.VerifyAttachmentsAsync(unverified)
 	}
-	align, bg, inset := ui.Start, p.BGSurface, float32(0)
+	align, bg, inset := s.Start, p.BGSurface, float32(0)
 	if chat {
 		inset = 32
 		if local {
-			align, bg = ui.End, p.BGHover
+			align, bg = s.End, p.BGHover
 		}
 	}
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	width = max(0, min(430, width-32)-inset)
 	if chat && card.MsgType == storage.MessageMediaGroup && card.TextContent == "" && len(card.files) > 0 {
-		ui.Column(c).FillWidth().Padding(4, 0).AlignItems(align).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(width).Gap(6).AlignItems(align).
-				PopoverMenu(components.Actions(a.messageActions(card)), components.MenuMotion(p)).Children(func() {
-				a.gallery(c, p, card.files, width, local)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0), s.Align(align)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Gap(6), s.Align(align)).
+				PopoverMenu(components.Actions(a.messageActions(card))).Children(func() {
+				a.gallery(p, card.files, width, local)
 				for _, att := range card.files {
 					if att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
-						ui.Column(c.Key("attachment-"+att.AttID)).FillWidth().Padding(11, 13).Gap(8).
-							Radius(18).Background(bg).AlignItems(ui.Stretch).Children(func() {
-							a.fileCard(c.Key(att.AttID), p, att, true, local, card.delivered)
+						ui.Column().Key("attachment-"+att.AttID).Style(s.Width(s.Fill), s.Padding(11, 13), s.Gap(8), s.Radius(18), s.Background(bg), s.Align(s.Stretch)).Children(func() {
+							a.fileCard(p, att, true, local, card.delivered, quiet)
 						})
 					}
 				}
@@ -136,47 +154,46 @@ func (a *App) card(c *ui.Context, p theme.Palette, card feedCard, chat bool) {
 					}
 					label += " · " + state
 				}
-				theme.Technical(ui.Text(c, label)).FontSize(11).TextColor(p.TextSecondary)
+				theme.Technical(ui.Text(label)).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
 			})
 		})
 		return
 	}
 	if chat && card.MsgType == storage.MessageText && card.ExtractedOTP == "" && len(card.links) == 0 {
-		textWidth, _ := c.MeasureText(0, ui.Span{Text: card.TextContent, Size: 15})
+		textWidth := ui.ShapeText(card.TextContent, s.FontSize(15), 0).Width
 		width = min(width, max(190, textWidth+26))
 	}
-	ui.Column(c).FillWidth().Padding(4, 0).AlignItems(align).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(width).Padding(11, 13).Gap(8).Radius(18).Background(bg).
-			AlignItems(ui.Stretch).PopoverMenu(components.Actions(a.messageActions(card)), components.MenuMotion(p)).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0), s.Align(align)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(11, 13), s.Gap(8), s.Radius(18), s.Background(bg), s.Align(s.Stretch)).PopoverMenu(components.Actions(a.messageActions(card))).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
 				if !chat {
 					peer := peerOf(card.Message)
 					d := a.deviceInfo[peer]
-					components.DevicePill(c, p, a.peerName(peer), d.DeviceType, a.online[peer])
+					components.DevicePill(p, a.peerName(peer), d.DeviceType, a.online[peer])
 				}
-				theme.Technical(ui.Text(c, clockLabel(card.CreatedAt))).FontSize(11).TextColor(p.TextSecondary)
-				ui.Spacer(c)
+				theme.Technical(ui.Text(clockLabel(card.CreatedAt))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
+				ui.Spacer()
 				if chat && local {
 					state := "待送达"
 					if card.delivered {
 						state = "已送达"
 					}
-					ui.Text(c, state).FontSize(11).TextColor(p.TextSecondary)
+					ui.Text(state).Style(s.FontSize(11), s.TextColor(p.TextSecondary))
 				}
 				if card.TextContent != "" {
-					components.IconButton(c, p, components.Copy, 28, "复制全文", false, false, func() { a.copyText(card.TextContent) })
+					components.IconButton(p, components.Copy, 28, "复制全文", false, false, func() { a.copyText(card.TextContent) })
 				}
 			})
 			if a.searched != "" {
-				components.Button(c, p, "跳转到会话", false, a.quiet, func() { a.openChat(peerOf(card.Message), card.MsgID) }).AlignSelf(ui.Start)
+				components.Button(p, "跳转到会话", false, false, func() { a.openChat(peerOf(card.Message), card.MsgID) }).Style(s.AlignSelf(s.Start)).Disabled(quiet)
 			}
-			a.messageText(c, p, card)
+			a.messageText(p, card, quiet)
 			if card.MsgType == storage.MessageMediaGroup && len(card.files) != 0 {
-				a.gallery(c, p, card.files, max(0, width-26), false)
+				a.gallery(p, card.files, max(0, width-26), false)
 			}
 			for _, att := range card.files {
 				if card.MsgType != storage.MessageMediaGroup || att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
-					a.fileCard(c.Key(att.AttID), p, att, card.MsgType == storage.MessageMediaGroup, local, card.delivered)
+					a.fileCard(p, att, card.MsgType == storage.MessageMediaGroup, local, card.delivered, quiet)
 				}
 			}
 		})
@@ -211,88 +228,91 @@ func (a *App) messageActions(card feedCard) []components.Action {
 	}})
 }
 
-func (a *App) messageText(c *ui.Context, p theme.Palette, card feedCard) {
+func (a *App) messageText(p theme.Palette, card feedCard, quiet *ui.Signal[bool]) {
 	if card.TextContent == "" {
 		return
 	}
 	if len(card.links) != 1 || strings.TrimSpace(card.TextContent) != card.links[0] {
-		components.HighlightedText(c, p, card.TextContent, a.searchMatch).FontSize(15).
-			TextColor(p.TextPrimary).LineHeight(1.45).Selectable()
+		components.HighlightedText(p, card.TextContent, a.searchMatch).Style(s.FontSize(15)).
+			Style(s.TextColor(p.TextPrimary)).Style(s.LineHeight(1.45)).Selectable()
 	}
 	for _, url := range card.links {
-		theme.Technical(ui.Link(c.Key(url), url, "")).MinWidth(0).FontSize(13).TextColor(p.BlueText).
+		theme.Technical(ui.Link(url, "").Key(url)).Style(s.MinWidth(0)).Style(s.FontSize(13)).Style(s.TextColor(p.BlueText)).
 			OnClick(func() { a.work("打开链接", func() error { return mygo.Shell.OpenExternal(url) }) })
 	}
 	if card.ExtractedOTP != "" {
-		components.OTPCapsule(c, p, card.ExtractedOTP, a.quiet, a.copyText)
+		ui.Dynamic(func() { components.OTPCapsule(p, card.ExtractedOTP, quiet.Get(), a.copyText) })
 	}
 }
 
-func (a *App) fileCard(c *ui.Context, p theme.Palette, att storage.Attachment, compact, local, delivered bool) {
-	active, transferring := a.active[att.AttID]
-	if !compact || att.Local.State != storage.StagingTemp {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			icon, fg := components.File, p.TextPrimary
-			switch {
-			case att.Local.State == storage.SourceMissing:
-				icon, fg = components.MissingFile, p.TextMuted
-			case strings.HasPrefix(att.MIMEType, "video/"):
-				icon = components.Film
+func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, delivered bool, quiet *ui.Signal[bool]) {
+	ui.Dynamic(func() {
+		a.revision.Get()
+		active, transferring := a.active[att.AttID]
+		if !compact || att.Local.State != storage.StagingTemp {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				icon, fg := components.File, p.TextPrimary
+				switch {
+				case att.Local.State == storage.SourceMissing:
+					icon, fg = components.MissingFile, p.TextMuted
+				case strings.HasPrefix(att.MIMEType, "video/"):
+					icon = components.Film
+				}
+				ui.Row().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(p.BGHover)).Children(func() {
+					components.Icon(icon, 18, fg)
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					components.HighlightedText(p, att.FileName, a.searchMatch).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(fg))
+					theme.Technical(ui.Text(components.Size(att.FileSize))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
+				})
+			})
+		}
+		if transferring {
+			progress := float32(active.BytesDone) / float32(max(1, active.TotalBytes))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Grow(1), s.Height(5), s.Radius(3), s.Background(p.BlueBG)).Draw(func(painter *ui.Painter, r ui.Rect) {
+					r.W *= min(1, progress)
+					painter.Fill(r, p.BlueText, 3)
+				})
+				theme.Technical(ui.Textf("%.0f%% · %s/s", progress*100, components.Size(active.SpeedBPS))).Style(s.FontSize(11))
+				components.IconButton(p, components.Close, 30, "取消传输", false, false, func() {
+					a.engine.CancelTransfer(att.AttID)
+				})
+			})
+			return
+		}
+		switch att.Local.State {
+		case storage.RemoteOnly:
+			if a.failed[att.AttID] {
+				ui.Text("传输未完成 · 点击从头重试").Style(s.FontSize(12), s.TextColor(p.TextSecondary))
 			}
-			ui.Row(c).Size(40, 40).Shrink(0).Radius(12).AlignItems(ui.Center).Justify(ui.Center).Background(p.BGHover).Children(func() {
-				components.Icon(c, icon, 18, fg)
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				components.HighlightedText(c, p, att.FileName, a.searchMatch).FontSize(14).Bold().TextColor(fg)
-				theme.Technical(ui.Text(c, components.Size(att.FileSize))).FontSize(11).TextColor(p.TextSecondary)
-			})
-		})
-	}
-	if transferring {
-		progress := float32(active.BytesDone) / float32(max(1, active.TotalBytes))
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1).Height(5).Radius(3).Background(p.BlueBG).Draw(func(painter *ui.Painter, r ui.Rect) {
-				r.W *= min(1, progress)
-				painter.Fill(r, p.BlueText, 3)
-			})
-			theme.Technical(ui.Text(c, fmt.Sprintf("%.0f%% · %s/s", progress*100, components.Size(active.SpeedBPS)))).FontSize(11)
-			components.IconButton(c, p, components.Close, 30, "取消传输", false, false, func() {
-				a.engine.CancelTransfer(att.AttID)
-			})
-		})
-		return
-	}
-	switch att.Local.State {
-	case storage.RemoteOnly:
-		if a.failed[att.AttID] {
-			ui.Text(c, "传输未完成 · 点击从头重试").FontSize(12).TextColor(p.TextSecondary)
+			components.Button(p, "拉取文件（"+components.Size(att.FileSize)+"）", true, false, func() { a.pull(att) }).
+				Style(s.Width(s.Fill), s.Height(40), s.Radius(20)).Disabled(quiet)
+		case storage.SourceModified:
+			components.StateBadge(p, components.Warning, "源文件已更新")
+			if att.Local.Locator == "" {
+				components.Button(p, "拉取最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill), s.Height(40), s.Radius(20))
+			}
+		case storage.SourceMissing:
+			label := "原文件已移动或删除"
+			if att.Local.Tier == storage.TierSystemAlbum {
+				label = "已在系统相册中删除"
+			} else if delivered && att.EphemeralSource {
+				label = "暂存已释放"
+			}
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+			if a.bridge != nil && att.Local.Tier != storage.TierSystemAlbum && (local || att.FullBlake3 != "") {
+				components.Button(p, "重新关联", false, false, func() { a.relink(att) }).Style(s.AlignSelf(s.Start))
+			}
+		case storage.StagingTemp:
+			components.StateBadge(p, components.Warning, "临时暂存 · 待送达后自动释放")
+		case storage.Ready, storage.LocalRef:
+			if att.Local.Tier == storage.TierSystemAlbum {
+				components.StateBadge(p, components.Ready, "系统相册")
+			}
+			components.Button(p, "打开", false, false, func() { a.openFile(att) }).Style(s.Radius(18)).Style(s.AlignSelf(s.Start))
 		}
-		components.Button(c, p, "拉取文件（"+components.Size(att.FileSize)+"）", true, a.quiet, func() { a.pull(att) }).
-			FillWidth().Height(40).Radius(20)
-	case storage.SourceModified:
-		components.StateBadge(c, p, components.Warning, "源文件已更新")
-		if att.Local.Locator == "" {
-			components.Button(c, p, "拉取最新版", true, false, func() { a.pull(att) }).FillWidth().Height(40).Radius(20)
-		}
-	case storage.SourceMissing:
-		label := "原文件已移动或删除"
-		if att.Local.Tier == storage.TierSystemAlbum {
-			label = "已在系统相册中删除"
-		} else if delivered && att.EphemeralSource {
-			label = "暂存已释放"
-		}
-		ui.Text(c, label).FontSize(12).TextColor(p.TextSecondary)
-		if a.bridge != nil && att.Local.Tier != storage.TierSystemAlbum && (local || att.FullBlake3 != "") {
-			components.Button(c, p, "重新关联", false, false, func() { a.relink(att) }).AlignSelf(ui.Start)
-		}
-	case storage.StagingTemp:
-		components.StateBadge(c, p, components.Warning, "临时暂存 · 待送达后自动释放")
-	case storage.Ready, storage.LocalRef:
-		if att.Local.Tier == storage.TierSystemAlbum {
-			components.StateBadge(c, p, components.Ready, "系统相册")
-		}
-		components.Button(c, p, "打开", false, false, func() { a.openFile(att) }).Radius(18).AlignSelf(ui.Start)
-	}
+	})
 }
 
 func (a *App) pull(att storage.Attachment) {
@@ -324,74 +344,66 @@ func (a *App) relink(att storage.Attachment) {
 	})
 }
 
-func (a *App) gallery(c *ui.Context, p theme.Palette, files []storage.Attachment, width float32, rightAligned bool) {
+func (a *App) gallery(p theme.Palette, files []storage.Attachment, width float32, rightAligned bool) {
 	for _, att := range files {
 		if att.Local.Tier == storage.TierSystemAlbum {
-			components.StateBadge(c, p, components.Ready, "系统相册")
+			components.StateBadge(p, components.Ready, "系统相册")
 			break
 		}
 	}
-	justify := ui.Start
+	justify := s.Start
 	if rightAligned {
-		justify = ui.End
+		justify = s.End
 	}
 	for index := 0; index < min(4, len(files)); index++ {
 		att := files[index]
-		ui.Row(c.Key("photo-row-" + att.AttID)).FillWidth().Shrink(0).Justify(justify).Children(func() {
-			cell := ui.ButtonBase(c.Key(att.AttID)).Radius(12).Clip().Background(p.BGHover).
-				AlignItems(ui.Center).Justify(ui.Center).Label(att.FileName).FocusRingColor(p.BlueFocus).
-				OnClick(func() { a.openPreview(files, index) })
-			thumb := a.galleryImage(cell, att)
-			imageWidth, imageHeight := components.PhotoSize(att, thumb, width, components.GalleryPhotoHeight)
-			cell.Size(imageWidth, imageHeight).Shrink(0)
-			if thumb != nil {
-				cell.Draw(func(painter *ui.Painter, r ui.Rect) {
-					painter.Clip(r, 12, func() { painter.Image(thumb, r, ui.Contain) })
+		ui.Row().Key("photo-row-"+att.AttID).Style(s.Width(s.Fill), s.NoShrink(true), s.Justify(justify)).Children(func() {
+			image := a.galleryImage(att)
+			ui.Dynamic(func() {
+				thumb := image.Get()
+				cell := ui.ButtonBase().Key(att.AttID).Style(s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGHover), s.Align(s.Center), s.Justify(s.Center)).Label(att.FileName).FocusRingColor(p.BlueFocus).
+					OnClick(func() { a.openPreview(files, index) })
+				imageWidth, imageHeight := components.PhotoSize(att, thumb, width, components.GalleryPhotoHeight)
+				cell.Style(s.Width(imageWidth), s.Height(imageHeight), s.NoShrink(true))
+				if thumb != nil {
+					cell.Draw(func(painter *ui.Painter, r ui.Rect) {
+						painter.Clip(r, 12, func() { painter.Image(thumb, r, ui.Contain) })
+					})
+				}
+				cell.Children(func() {
+					if thumb == nil {
+						components.Icon(components.Picture, 24, p.TextMuted)
+					}
+					if index == 3 && len(files) > 4 {
+						ui.Textf("+%d", len(files)-4).Style(s.Position(s.Absolute), s.Right(5), s.Bottom(5), s.Padding(3, 7), s.Radius(10), s.TextColor(p.AccentFG), s.Background(p.Accent))
+					}
 				})
-			}
-			cell.Children(func() {
-				if thumb == nil {
-					components.Icon(c, components.Picture, 24, p.TextMuted)
-				}
-				if index == 3 && len(files) > 4 {
-					ui.Text(c, fmt.Sprintf("+%d", len(files)-4)).Absolute().Right(5).Bottom(5).Padding(3, 7).
-						Radius(10).TextColor(p.AccentFG).Background(p.Accent)
-				}
 			})
 		})
 	}
 }
 
-type thumbState struct {
-	key   photoKey
-	image *ui.Bitmap
-}
-
-func (a *App) galleryImage(element ui.Element, att storage.Attachment) *ui.Bitmap {
-	state := ui.Local(element, "thumb", func() thumbState { return thumbState{} })
-	key := a.photoKey(att)
-	if state.key != key {
-		*state = thumbState{key: key}
-		a.run(func() {
-			var bitmap *ui.Bitmap
-			if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
-				if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, components.GalleryBitmapEdge); err == nil {
-					bitmap = ui.NewBitmap(img)
+func (a *App) galleryImage(att storage.Attachment) *ui.Signal[*ui.Bitmap] {
+	image := ui.NewSignal[*ui.Bitmap](nil)
+	a.run(func() {
+		var bitmap *ui.Bitmap
+		if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
+			if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, components.GalleryBitmapEdge); err == nil {
+				bitmap = ui.NewBitmap(img)
+			}
+		}
+		if bitmap == nil {
+			bitmap = a.cachedThumbnail(att.ThumbHash)
+		}
+		if bitmap != nil {
+			a.dispatch(func() {
+				if a.ctx.Err() == nil {
+					image.Set(bitmap)
 				}
-			}
-			if bitmap == nil {
-				bitmap = a.cachedThumbnail(att.ThumbHash)
-			}
-			if bitmap != nil {
-				a.post(func() {
-					if state.key == key {
-						state.image = bitmap
-					}
-				})
-			}
-		})
-	}
-	return state.image
+			})
+		}
+	})
+	return image
 }
 
 func (a *App) openPreview(files []storage.Attachment, index int) {
@@ -403,6 +415,7 @@ func (a *App) openPreview(files []storage.Attachment, index int) {
 	}
 	a.fullKey, a.fullPhoto = photoKey{}, components.PhotoFrame{}
 	a.preview.Open(photos, index)
+	a.invalidate()
 }
 
 func (a *App) photo(photo components.Photo) storage.Attachment {
@@ -469,9 +482,10 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 	return frame
 }
 
-func (a *App) drawPreview(c *ui.Context) {
-	a.preview.Draw(c, components.PhotoActions{
+func (a *App) drawPreview() {
+	a.preview.Draw(components.PhotoActions{
 		Compact: true,
+		Changed: a.invalidate,
 		Image: func(photo components.Photo) components.PhotoFrame {
 			return a.previewFrame(a.photo(photo))
 		},
@@ -553,31 +567,34 @@ func (a *App) readPhoto(att storage.Attachment) (image.Image, error) {
 }
 
 func (a *App) deviceMenu(peer string) {
+	defer a.updateDialog()
 	d := a.deviceInfo[peer]
-	a.modal = func(c *ui.Context) {
-		p := a.palette(c)
-		components.Modal(c, p, a.peerName(peer), 360, a.closeModal, func() {
-			components.Button(c, p, "设备详情", false, false, func() {
-				a.modal = func(c *ui.Context) {
-					p := a.palette(c)
-					components.Modal(c, p, "设备详情", 360, a.closeModal, func() {
-						ui.Text(c, d.DisplayName).FontSize(18).Bold()
+	a.modal = func() {
+		p := a.palette()
+		components.Modal(p, a.peerName(peer), 360, a.closeModal, func() {
+			components.Button(p, "设备详情", false, false, func() {
+				defer a.updateDialog()
+				a.modal = func() {
+					p := a.palette()
+					components.Modal(p, "设备详情", 360, a.closeModal, func() {
+						ui.Text(d.DisplayName).Style(s.FontSize(18), s.FontWeight(s.Bold))
 						if d.LastKnownIP != "" {
-							theme.Technical(ui.Text(c, net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort)))).Selectable()
+							theme.Technical(ui.Text(net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort)))).Selectable()
 						}
 						if d.LastSeenAt > 0 {
-							ui.Text(c, "上次活跃 "+time.UnixMilli(d.LastSeenAt).Format("01-02 15:04")).TextColor(p.TextSecondary)
+							ui.Text("上次活跃 " + time.UnixMilli(d.LastSeenAt).Format("01-02 15:04")).Style(s.TextColor(p.TextSecondary))
 						}
-						theme.Technical(ui.Text(c, d.DeviceID)).FontSize(12).Selectable()
+						theme.Technical(ui.Text(d.DeviceID)).Style(s.FontSize(12)).Selectable()
 					})
 				}
 			})
-			components.Button(c, p, "重命名", false, false, func() {
+			components.Button(p, "重命名", false, false, func() {
 				a.editName("重命名设备", d.DisplayName, func(name string) error { return a.engine.RenameDevice(a.ctx, peer, name) })
 			})
-			components.TintedButton(c, p, "解除信任", p.RedBG, p.RedText, false, func() {
-				a.modal = func(c *ui.Context) {
-					components.ConfirmModal(c, a.palette(c), "解除信任", "断开连接并停止接收。日后可重新配对。", "解除信任", true, a.closeModal, func() {
+			components.TintedButton(p, "解除信任", p.RedBG, p.RedText, false, func() {
+				defer a.updateDialog()
+				a.modal = func() {
+					components.ConfirmModal(a.palette(), "解除信任", "断开连接并停止接收。日后可重新配对。", "解除信任", true, a.closeModal, func() {
 						a.closeModal()
 						a.work("解除信任", func() error { return a.engine.UnpairDevice(a.ctx, peer) })
 					})

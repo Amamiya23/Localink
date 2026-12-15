@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/storage"
@@ -81,8 +82,8 @@ type pressState struct {
 }
 
 func (a *App) fileDrag(b ui.Element, att storage.Attachment, click func()) {
-	press := ui.Local(b, "file-press", func() pressState { return pressState{} })
-	b.Cursor(ui.CursorGrab).OnClick(func() {
+	press := &pressState{}
+	b.Style(s.Cursor(s.CursorGrab)).OnClick(func() {
 		if !press.moved && click != nil {
 			click()
 		}
@@ -91,14 +92,13 @@ func (a *App) fileDrag(b ui.Element, att storage.Attachment, click func()) {
 		if ev.Kind == ui.InputKeyDown && !press.down {
 			press.moved = false
 		}
-	}).HandleInput(func(ev ui.InputEvent) bool {
+	}).OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button == 0 {
 				*press = pressState{down: true, x: ev.X, y: ev.Y}
-				return true
 			}
-		case ui.InputPointerMove:
+		case ui.PointerMove:
 			if press.down {
 				dx, dy := ev.X-press.x, ev.Y-press.y
 				if !press.moved && dx*dx+dy*dy >= 16 {
@@ -110,18 +110,15 @@ func (a *App) fileDrag(b ui.Element, att storage.Attachment, click func()) {
 						a.invalidate()
 					}
 				}
-				return true
 			}
-		case ui.InputPointerUp:
+		case ui.PointerRelease, ui.PointerCancel:
 			if press.down && ev.Button == 0 {
 				press.down = false
-				if ev.Canceled {
+				if ev.Kind == ui.PointerCancel {
 					press.moved = false
 				}
-				return true
 			}
 		}
-		return false
 	})
 }
 

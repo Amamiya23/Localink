@@ -1,13 +1,13 @@
 # Localink 移动端构建与真机验收
 
-Go 模块固定 MyGo v0.11.1。各平台的 `mygo-plugin.json` 位于 Go 依赖包目录，MyGo 从目标平台的 Go 依赖图发现插件。Kotlin 位于 `dev.mygo`，Swift 编入 MyGo 宿主。Go 调用 `mygo.Native(id).Call(ctx, method, args, reply)`，参数与结果使用 JSON。文件传输单次原生读取上限为 4 MiB，适配器把实际跨桥请求限制为 256 KiB，以控制 Base64 和 JNI/Swift 字符串所需的额外内存。快速指纹复用 Go 核心的 BLAKE3 算法。
+Go 模块固定 MyGo v1.0.0-beta.13。各平台的 `mygo-plugin.json` 位于 Go 依赖包目录，MyGo 从目标平台的 Go 依赖图发现插件。Kotlin 位于 `dev.mygo`，Swift 编入 MyGo 宿主。Go 调用 `mygo.Native(id).Call(ctx, method, args, reply)`，参数与结果使用 JSON。文件传输单次原生读取上限为 4 MiB，适配器把实际跨桥请求限制为 256 KiB，以控制 Base64 和 JNI/Swift 字符串所需的额外内存。快速指纹复用 Go 核心的 BLAKE3 算法。
 
 ## Android
 
 安装 Android Studio、JDK 21、Android SDK Platform 36、Build Tools 和 NDK 28.2.13676358。用设备授权 USB 调试。以下命令从仓库根目录运行。
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
 mygo doctor
 mygo build -platform android
 adb devices -l
@@ -16,7 +16,7 @@ adb install -r dist/android/localink-0.1.0.apk
 
 APK 的实际路径以 MyGo 输出为准。若安装时报签名不一致，使用同一签名重新构建，或在可丢弃数据的测试机上卸载旧包。包名为 `app.localink.desktop`，最低 API 29，以使用 MediaStore 的 pending 写入。Android 13 及具备 Photo Picker 系统扩展的设备使用系统 Photo Picker，较早系统使用 SAF 选择图片和视频。提供器授予持久读权限时直接保留 `content://` 引用。只有临时读权限时，发送会将文件复制到应用管理的暂存目录。SAF 持久引用受 400 条历史安全线治理。
 
-Windows 上，如果 MyGo v0.11.1 的 SQLite CMake 构建报 `Invalid character escape`，可用临时 Go workspace 构建同版本源码。临时副本将传给 SQLite CMake 的下载目录转换为正斜杠路径。以下命令仍从项目根目录运行。
+Windows 上，如果 MyGo v1.0.0-beta.13 的 SQLite CMake 构建报 `Invalid character escape`，可用临时 Go workspace 构建同版本源码。临时副本将传给 SQLite CMake 的下载目录转换为正斜杠路径。以下命令仍从项目根目录运行。
 
 ```powershell
 $repo = (Get-Location).Path
@@ -26,7 +26,7 @@ New-Item -ItemType Directory -Path $tempWork | Out-Null
 $previousGoWork = $env:GOWORK
 try {
     $copy = Join-Path $tempWork 'mygo'
-    Copy-Item -LiteralPath (Join-Path (go env GOMODCACHE) 'github.com/egoist/mygo@v0.11.1') -Destination $copy -Recurse
+    Copy-Item -LiteralPath (Join-Path (go env GOMODCACHE) 'github.com/egoist/mygo@v1.0.0-beta.13') -Destination $copy -Recurse
     $gradle = Join-Path $copy 'plugins/sqlite/internal/sqlitecore/kotlin/build.gradle.kts'
     (Get-Item -LiteralPath $gradle).IsReadOnly = $false
     $path = 'layout.buildDirectory.dir("sqlite").get().asFile.path'
@@ -83,7 +83,7 @@ done
 在本地的 `mygo.json` 的 `ios` 节填入 `team` 和 `"distribution": "development"`。需要指定 profile 时分别填入 `ios.provisioningProfile` 与对应 `ios.extensions[].provisioningProfile`。MyGo 对设备构建使用 provisioning profile 的 entitlement。项目预留扩展路径来自 `ios.extensions[].path`。
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
 mygo doctor
 xcodebuild -project native/ios/ShareExtension/LocalinkShare.xcodeproj \
   -scheme LocalinkShare -configuration Release -sdk iphoneos \

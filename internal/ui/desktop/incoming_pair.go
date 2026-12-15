@@ -2,11 +2,11 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
+
 	"log"
-	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/pairing"
 	"localink/internal/core/storage"
@@ -51,6 +51,7 @@ func (a *App) respondIncomingPair(v *incomingPair, accept bool) {
 		return
 	}
 	v.responding = true
+	a.invalidate()
 	req := v.request
 	a.run(func() {
 		err := a.engine.RespondPairRequest(req.RequestID, accept)
@@ -69,35 +70,30 @@ func (a *App) respondIncomingPair(v *incomingPair, accept bool) {
 	})
 }
 
-func (a *App) incomingPairView(c *ui.Context, p theme.Palette) {
+func (a *App) incomingPairView(p theme.Palette) {
 	v := a.incoming
 	req := v.request
-	left := req.ExpiresAt.Sub(c.Now())
-	seconds := int((max(0, left) + time.Second - 1) / time.Second)
+	seconds := countdown(req.ExpiresAt)
 	kind := "桌面端"
 	if req.DeviceType == "mobile" {
 		kind = "移动端"
 	}
 	reject := func() { a.respondIncomingPair(v, false) }
-	components.Modal(c, p, "配对请求", 400, reject, func() {
-		ui.Text(c, req.DisplayName+"（"+kind+"）请求与本机建立信任连接").FontSize(14).LineHeight(1.4).TextColor(p.TextSecondary)
-		ui.Row(c).AlignSelf(ui.Center).AlignItems(ui.Center).Height(46).Padding(0, 14).
-			Radius(12).Background(p.AccentSoft).Children(func() { pairSASLabel(c, p, req.SASCode) })
-		theme.Technical(ui.Text(c, fmt.Sprintf("%ds", seconds))).AlignSelf(ui.Center).FontSize(theme.MetadataSize).TextColor(p.TextSecondary)
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			components.Button(c, p, "拒绝", false, false, reject).Disabled(v.responding)
-			components.Button(c, p, "确认配对", true, false, func() { a.respondIncomingPair(v, true) }).
-				Disabled(v.responding || seconds == 0)
+	components.Modal(p, "配对请求", 400, reject, func() {
+		ui.Text(req.DisplayName+"（"+kind+"）请求与本机建立信任连接").Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
+		ui.Row().Style(s.AlignSelf(s.Center), s.Align(s.Center), s.Height(46), s.Padding(0, 14), s.Radius(12), s.Background(p.AccentSoft)).Children(func() { pairSASLabel(p, req.SASCode) })
+		theme.Technical(ui.Textf("%ds", seconds)).Style(s.AlignSelf(s.Center), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			components.Button(p, "拒绝", false, false, reject).Disabled(v.responding)
+			components.Button(p, "确认配对", true, false, func() { a.respondIncomingPair(v, true) }).
+				Disabled(func() bool { return v.responding || seconds.Get() == 0 })
 		})
 	})
-	if a.incoming == v && left > 0 {
-		c.After((left-1)%time.Second + 1)
-	}
 }
 
-func pairSASLabel(c *ui.Context, p theme.Palette, sas string) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		pairSectionLabel(c, p, "安全核对码")
-		theme.Technical(ui.Text(c, sas)).FontSize(23).FontWeight(700)
+func pairSASLabel(p theme.Palette, sas string) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		pairSectionLabel(p, "安全核对码")
+		theme.Technical(ui.Text(sas)).Style(s.FontSize(23), s.FontWeight(700))
 	})
 }

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestAppearanceResolutionAndPrimaryContrast(t *testing.T) {
@@ -19,14 +19,14 @@ func TestAppearanceResolutionAndPrimaryContrast(t *testing.T) {
 		if p.Widgets().AccentText != p.AccentFG || p.Widgets().Background != p.BGApp {
 			t.Fatal("MyGo palette mapping lost the foreground or background")
 		}
-		for _, bg := range []ui.Color{p.Accent, p.AccentHover} {
+		for _, bg := range []style.Color{p.Accent, p.AccentHover} {
 			dark, light := luminance(bg), luminance(p.AccentFG)
 			ratio := (max(dark, light) + .05) / (min(dark, light) + .05)
 			if ratio < 4.5 {
 				t.Fatalf("primary button contrast %.2f:1", ratio)
 			}
 		}
-		for _, bg := range []ui.Color{p.BlueBG, p.BlueHover, p.BluePressed} {
+		for _, bg := range []style.Color{p.BlueBG, p.BlueHover, p.BluePressed} {
 			dark, light := luminance(bg), luminance(p.BlueInk)
 			if ratio := (max(dark, light) + .05) / (min(dark, light) + .05); ratio < 4.5 {
 				t.Fatalf("OTP capsule contrast %.2f:1", ratio)
@@ -38,7 +38,7 @@ func TestAppearanceResolutionAndPrimaryContrast(t *testing.T) {
 	}
 }
 
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	linear := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= .04045 {

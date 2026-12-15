@@ -3,7 +3,7 @@ package desktop
 import (
 	"bytes"
 	"errors"
-	"fmt"
+
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp"
@@ -22,89 +23,71 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) gallery(c *ui.Context, p theme.Palette, item card, width float32, quiet bool, match *regexp.Regexp, rightAligned bool) {
+func (a *App) gallery(p theme.Palette, item card, width float32, quiet bool, match *regexp.Regexp, rightAligned bool) {
 	count := len(item.files)
 	visible := min(4, count)
-	justify := ui.Start
+	justify := s.Start
 	if rightAligned {
-		justify = ui.End
+		justify = s.End
 	}
 	for index := 0; index < visible; index++ {
 		att := item.files[index]
-		ui.Row(c.Key("photo-row-" + att.AttID)).FillWidth().Justify(justify).Children(func() {
-			b := ui.ButtonBase(c.Key(att.AttID)).Radius(8).Clip().
-				Label("预览 " + att.FileName).Background(p.BGHover).FocusRingColor(p.BlueFocus)
-			open := func() { a.openPreview(item.files, index) }
-			if available(att) || att.Local.State == storage.RemoteOnly {
-				a.fileDrag(b, att, open)
-			} else {
-				b.OnClick(open)
-			}
-			b.PopoverMenu(components.Actions(a.photoActions(item, index)), components.MenuMotion(p))
-			img := a.galleryImage(b, att)
-			imageWidth, imageHeight := components.PhotoSize(att, img, max(0, width-28), components.GalleryPhotoHeight)
-			b.Size(imageWidth, imageHeight).Shrink(0)
-			if img != nil {
-				b.Draw(func(painter *ui.Painter, r ui.Rect) {
-					painter.Clip(r, 8, func() { painter.Image(img, r, ui.Contain) })
-				})
-			}
-			b.Children(func() {
-				if img == nil {
-					ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(4).Gap(4).Children(func() {
-						components.Icon(c, components.Picture, 18, p.TextMuted)
-						highlighted(c, p, att.FileName, match).SingleLine().Ellipsis("…").FontSize(12).TextColor(p.TextSecondary)
+		ui.Row().Key("photo-row-"+att.AttID).Style(s.Width(s.Fill), s.Justify(justify)).Children(func() {
+			image := a.galleryImage(att)
+			ui.Dynamic(func() {
+				b := ui.ButtonBase().Key(att.AttID).Style(s.Radius(8), s.Overflow(s.Clip), s.Background(p.BGHover)).Label("预览 " + att.FileName).FocusRingColor(p.BlueFocus)
+				open := func() { a.openPreview(item.files, index) }
+				if available(att) || att.Local.State == storage.RemoteOnly {
+					a.fileDrag(b, att, open)
+				} else {
+					b.OnClick(open)
+				}
+				b.PopoverMenu(components.Actions(a.photoActions(item, index)))
+				img := image.Get()
+				imageWidth, imageHeight := components.PhotoSize(att, img, max(0, width-28), components.GalleryPhotoHeight)
+				b.Style(s.Width(imageWidth), s.Height(imageHeight), s.NoShrink(true))
+				if img != nil {
+					b.Draw(func(painter *ui.Painter, r ui.Rect) {
+						painter.Clip(r, 8, func() { painter.Image(img, r, ui.Contain) })
 					})
 				}
-				if index == 3 && count > 4 {
-					ui.Text(c, fmt.Sprintf("+%d", count-4)).Absolute().Right(7).Bottom(7).
-						Padding(4, 8).Radius(6).FontSize(12).FontWeight(600).Background(p.Accent).TextColor(p.AccentFG)
-				}
+				b.Children(func() {
+					if img == nil {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(4), s.Gap(4)).Children(func() {
+							components.Icon(components.Picture, 18, p.TextMuted)
+							highlighted(p, att.FileName, match).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(p.TextSecondary))
+						})
+					}
+					if index == 3 && count > 4 {
+						ui.Textf("+%d", count-4).Style(s.Position(s.Absolute), s.Right(7), s.Bottom(7), s.Padding(4, 8), s.Radius(6), s.FontSize(12), s.FontWeight(600), s.Background(p.Accent), s.TextColor(p.AccentFG))
+					}
+				})
 			})
 		})
 	}
 	for _, att := range item.files {
 		_, transferring := a.active[att.AttID]
 		if transferring || !available(att) || att.Local.State == storage.StagingTemp || att.Local.State == storage.LocalRef {
-			ui.Column(c.Key("state-" + att.AttID)).AlignItems(ui.Stretch).Children(func() {
+			ui.Column().Key("state-" + att.AttID).Style(s.Align(s.Stretch)).Children(func() {
 				if match != nil || att.Local.State != storage.LocalRef {
-					highlighted(c, p, att.FileName, match).SingleLine().Ellipsis("…").FontSize(11).TextColor(p.TextSecondary)
+					highlighted(p, att.FileName, match).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(p.TextSecondary))
 				}
-				a.attachmentState(c, p, quiet, item, att)
+				a.attachmentState(p, quiet, item, att)
 			})
 		} else if match != nil && match.MatchString(att.FileName) {
-			highlighted(c, p, att.FileName, match).SingleLine().Ellipsis("…").FontSize(12).TextColor(p.TextSecondary)
+			highlighted(p, att.FileName, match).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(p.TextSecondary))
 		}
 	}
 }
 
-type thumbnailState struct {
-	id, hash, locator string
-	localState        storage.LocalState
-	scheduled         bool
-	image             *ui.Bitmap
-}
-
-func (a *App) galleryImage(e ui.Element, att storage.Attachment) *ui.Bitmap {
-	state := ui.Local(e, "thumbnail", func() thumbnailState { return thumbnailState{} })
-	if state.id != att.AttID || state.hash != att.ThumbHash || state.locator != att.Local.Locator || state.localState != att.Local.State {
-		*state = thumbnailState{id: att.AttID, hash: att.ThumbHash, locator: att.Local.Locator, localState: att.Local.State}
-	}
-	if !state.scheduled {
-		state.scheduled = true
-		a.run(func() {
-			img := a.loadGalleryBitmap(att)
-			if img != nil {
-				a.main(func() {
-					if state.id == att.AttID && state.hash == att.ThumbHash && state.locator == att.Local.Locator && state.localState == att.Local.State {
-						state.image = img
-						a.invalidate()
-					}
-				})
-			}
-		})
-	}
-	return state.image
+func (a *App) galleryImage(att storage.Attachment) *ui.Signal[*ui.Bitmap] {
+	image := ui.NewSignal[*ui.Bitmap](nil)
+	a.run(func() {
+		if img := a.loadGalleryBitmap(att); img != nil {
+			a.main(func() { image.Set(img) })
+		}
+	})
+	return image
 }
 
 func (a *App) loadGalleryBitmap(att storage.Attachment) *ui.Bitmap {
@@ -172,6 +155,7 @@ func (a *App) openPreview(files []storage.Attachment, index int) {
 	a.previewFiles = slices.Clone(files)
 	a.previewPhoto, a.previewKey = components.PhotoFrame{}, ""
 	a.preview.Open(photos, index)
+	a.invalidate()
 }
 
 func (a *App) previewFile(photo components.Photo) storage.Attachment {
@@ -194,7 +178,7 @@ func (a *App) previewFile(photo components.Photo) storage.Attachment {
 	return storage.Attachment{}
 }
 
-func (a *App) drawPreview(c *ui.Context) {
+func (a *App) drawPreview() {
 	if !a.preview.Active() {
 		if a.previewKey != "" {
 			memtrace.Record("preview-closed", 0, 0)
@@ -203,9 +187,10 @@ func (a *App) drawPreview(c *ui.Context) {
 		return
 	}
 	action := components.PhotoActions{
-		Image:  func(photo components.Photo) components.PhotoFrame { return a.previewFrame(a.previewFile(photo)) },
-		Copy:   func(photo components.Photo) { a.copyPhoto(a.previewFile(photo)) },
-		Reveal: func(photo components.Photo) { a.reveal(a.previewFile(photo)) },
+		Changed: a.invalidate,
+		Image:   func(photo components.Photo) components.PhotoFrame { return a.previewFrame(a.previewFile(photo)) },
+		Copy:    func(photo components.Photo) { a.copyPhoto(a.previewFile(photo)) },
+		Reveal:  func(photo components.Photo) { a.reveal(a.previewFile(photo)) },
 		CanLoad: func(photo components.Photo) bool {
 			att := a.previewFile(photo)
 			_, active := a.active[att.AttID]
@@ -218,7 +203,7 @@ func (a *App) drawPreview(c *ui.Context) {
 			}
 		},
 	}
-	a.preview.Draw(c, action)
+	a.preview.Draw(action)
 }
 
 func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {

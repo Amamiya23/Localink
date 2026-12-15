@@ -2,11 +2,11 @@ package desktop
 
 import (
 	"fmt"
-	"math"
 	"runtime"
+	"slices"
 	"strings"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
@@ -19,98 +19,122 @@ const (
 	filterHeight   = 42
 )
 
-func (a *App) view(c *ui.Context) {
-	p := theme.Resolve(setting[string](a.settings, "ui.theme"), c.Theme().Dark)
-	c.SetTheme(p.Widgets())
-	if a.page != settingsPage {
-		a.feed().updateQuietHover(c)
-	}
-	root := ui.Row(c).Fill().Background(p.BGApp).AlignItems(ui.Stretch)
-	a.modalBlur = components.ModalBackdrop(c, root, p, a.pair != nil || a.modal != nil || a.incoming != nil)
-	if paths := root.DroppedFiles(); len(paths) > 0 {
-		a.drop(paths)
-	}
-	over := root.FileDragOver()
+func (a *App) view() {
+	c := ui.Current()
+	ui.DynamicOn(func() string {
+		a.changed.Get()
+		return setting[string](a.settings, "ui.theme")
+	}, func(mode string) {
+		if mode == theme.Dark || mode == theme.Light {
+			c.SetTheme(theme.Resolve(mode, false).Widgets())
+		} else {
+			c.SetThemes(theme.Resolve(theme.Light, false).Widgets(), theme.Resolve(theme.Dark, true).Widgets())
+		}
+		ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+			a.layout(theme.Resolve(mode, dark))
+		})
+	})
+}
+
+func (a *App) layout(p theme.Palette) {
+	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.BGApp), style.Align(style.Stretch))
+	components.BindBackdrop(root, p, func() bool { a.changed.Get(); return a.pair != nil || a.modal != nil || a.incoming != nil }, func(blur bool) { a.modalBlur = blur })
+	over := ui.NewSignal(false)
+	root.OnFileDrop(a.drop).OnFileDragOver(over.Set)
 	root.Children(func() {
-		a.sidebar(c, p)
-		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			hasFilters := a.page == allPage && len(a.devices) > 0 && strings.TrimSpace(a.search.input) == ""
-			a.header(c, p)
-			a.observeSearch(c)
-			if a.page == settingsPage {
-				a.settingsView(c, p)
-				return
+		ui.Dynamic(func() { a.changed.Get(); a.sidebar(p) })
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+			type headerState struct {
+				page    string
+				open    bool
+				devices uint64
 			}
-			f := a.feed()
-			if hasFilters {
-				ui.Row(c).Height(filterHeight).Padding(0, contentInset).AlignItems(ui.Center).Gap(6).Shrink(0).
-					Draw(func(painter *ui.Painter, r ui.Rect) {
-						painter.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Divider, 0)
-					}).Children(func() {
-					a.filterControls(c, p, f)
-				})
-			}
-			a.timeline(c.Key("feed-"+a.page), p, f)
-			if a.page != allPage {
-				a.composer(c.Key("composer-"+a.page), p)
+			ui.DynamicOn(func() headerState { a.changed.Get(); return headerState{a.page, a.search.open, a.devicesRevision} }, func(headerState) { ui.Dynamic(func() { a.header(p) }) })
+			ui.Dynamic(func() {
+				a.changed.Get()
+				hasFilters := a.page == allPage && len(a.devices) > 0 && strings.TrimSpace(a.search.input) == ""
+				if a.page == settingsPage {
+					a.settingsView(p)
+					return
+				}
+				f := a.feed()
+				if hasFilters {
+					ui.Row().Style(style.Height(filterHeight), style.Padding(0, contentInset), style.Align(style.Center), style.Gap(6), style.NoShrink(true)).
+						Draw(func(painter *ui.Painter, r ui.Rect) {
+							painter.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Divider, 0)
+						}).Children(func() {
+						ui.Dynamic(func() { a.filterControls(p, f) })
+					})
+				}
+				a.timeline(p, f)
+			})
+			ui.DynamicOn(func() string { a.changed.Get(); return a.page }, func(page string) {
+				if page != allPage && page != settingsPage {
+					a.composer(p)
+				}
+			})
+		})
+		ui.Dynamic(func() {
+			if over.Get() && !a.modalOpen() && !a.modalBlur {
+				a.dropzone(p)
 			}
 		})
-		if over && !a.modalOpen() && !a.modalBlur {
-			a.dropzone(c, p)
+	})
+	ui.Dynamic(func() {
+		a.changed.Get()
+		if a.pair != nil {
+			a.pairView(p)
+		}
+		if a.modal != nil {
+			a.modal()
+		}
+		a.drawPreview()
+		if a.incoming != nil {
+			a.incomingPairView(p)
 		}
 	})
-	if a.pair != nil {
-		a.pairView(c.Key("pairing"), p)
-	}
-	if a.modal != nil {
-		a.modal(c.Key("dialog"))
-	}
-	a.drawPreview(c.Key("preview"))
-	if a.incoming != nil {
-		a.incomingPairView(c.Key(a.incoming.request.RequestID), p)
-	}
-	a.toast.Draw(c, p)
+	a.toast.Draw(p)
 }
 
 func (a *App) modalOpen() bool {
 	return a.pair != nil || a.modal != nil || a.incoming != nil || a.preview.Active()
 }
 
-func (a *App) sidebar(c *ui.Context, p theme.Palette) {
-	ui.Column(c).Width(sidebarWidth).Shrink(0).Background(p.BGSidebar).AlignItems(ui.Stretch).DragWindow().
+func (a *App) sidebar(p theme.Palette) {
+	ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Background(p.BGSidebar), style.Align(style.Stretch)).DragWindow().
 		Draw(func(painter *ui.Painter, r ui.Rect) {
 			painter.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}, p.Divider, 0)
 		}).Children(func() {
 		if runtime.GOOS == "darwin" {
-			ui.Row(c).Height(38).Shrink(0).Children(func() {
-				ui.Box(c).Width(76)
-				ui.Box(c).FillHeight().Grow(1).DragWindow()
+			ui.Row().Style(style.Height(38), style.NoShrink(true)).Children(func() {
+				ui.Box().Style(style.Width(76))
+				ui.Box().Style(style.Height(style.Fill), style.Grow(1)).DragWindow()
 			})
 		}
-		ui.Row(c).Height(titlebarHeight).Padding(0, 16).Gap(7).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+		ui.Row().Style(style.Height(titlebarHeight), style.Padding(0, 16), style.Gap(7), style.Align(style.Center), style.NoShrink(true)).DragWindow().Children(func() {
 			if a.symbol != nil {
-				ui.Image(c, a.symbol).Size(22, 22).Fit(ui.Contain)
+				ui.Image(a.symbol).Fit(ui.Contain).Style(style.Width(22), style.Height(22))
 			}
-			ui.Text(c, Name).FontSize(16).FontWeight(650)
+			ui.Text(Name).Style(style.FontSize(16), style.FontWeight(650))
 		})
-		ui.Column(c).Padding(0, 8, 10).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.navItem(c.Key("all"), p, "全部内容", a.page == allPage, func() { a.navigate(allPage, "") }, func() {
-				navLabel(c, p, components.Inbox, "全部内容", a.page == allPage)
+		ui.Column().Style(style.Padding(0, 8, 10, 8), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			a.navItem(p, "全部内容", a.page == allPage, func() { a.navigate(allPage, "") }, func() {
+				navLabel(p, components.Inbox, "全部内容", a.page == allPage)
 			})
-			ui.Row(c).Height(26).Shrink(0).Margin(14, 0, 0).Padding(0, 8).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Text(c, "已配对设备").FontSize(12).FontWeight(600).TextColor(p.TextSecondary)
+			ui.Row().Style(style.Height(26), style.NoShrink(true), style.Padding(0, 8), style.Align(style.Center), style.Margin(14, 0, 0, 0)).DragWindow().Children(func() {
+				ui.Text("已配对设备").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.TextSecondary))
 			})
-			ui.Scroll(c).MaxHeight(320).MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().AlignItems(ui.Stretch).Gap(2).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(320), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2)).Children(func() {
 					for _, peer := range a.devices {
-						a.navItem(c.Key(peer.DeviceID), p, peer.DisplayName, a.page == peer.DeviceID, func() {
+						a.navItem(p, peer.DisplayName, a.page == peer.DeviceID, func() {
 							a.navigate(peer.DeviceID, "")
 						}, func() {
 							color, status := p.BorderStrong, "离线"
 							if peer.online {
 								color, status = p.GreenSolid, "在线"
 							}
-							ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(color).Label(status)
+							ui.Box().Style(style.Width(6), style.Height(6), style.NoShrink(true), style.Radius(3), style.Background(color)).Label(status)
 							fg, weight := p.TextSecondary, 400
 							if peer.online || a.page == peer.DeviceID {
 								fg = p.TextPrimary
@@ -118,58 +142,65 @@ func (a *App) sidebar(c *ui.Context, p theme.Palette) {
 							if a.page == peer.DeviceID {
 								weight = 600
 							}
-							components.Icon(c, components.DeviceIcon(peer.DeviceType), 16, fg)
-							ui.Text(c, peer.DisplayName).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
-								FontSize(14).FontWeight(weight).TextColor(fg)
+							components.Icon(components.DeviceIcon(peer.DeviceType), 16, fg)
+							ui.Text(peer.DisplayName).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(14), style.FontWeight(style.Weight(
+								weight)), style.TextColor(fg))
 							if peer.unread > 0 {
 								label := fmt.Sprint(peer.unread)
 								if peer.unread > 99 {
 									label = "99+"
 								}
-								ui.Row(c).Height(18).MinWidth(18).Shrink(0).Padding(0, 5).Radius(9).
-									AlignItems(ui.Center).Justify(ui.Center).Background(p.BGHover).
+								ui.Row().Style(style.Height(18), style.MinWidth(18), style.NoShrink(true), style.Padding(0, 5), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Background(p.BGHover)).
 									Label(fmt.Sprintf("%d 条未读", peer.unread)).Children(func() {
-									theme.Technical(ui.Text(c, label)).FontSize(10).FontWeight(600).TextColor(p.TextSecondary)
+									theme.Technical(ui.Text(label)).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(p.TextSecondary))
 								})
 							}
 						})
 					}
 				})
 			})
-			ui.Box(c).Grow(1).DragWindow()
-			ui.Box(c).Height(1).Shrink(0).Background(p.Divider).Margin(0, 0, 7).DragWindow()
-			a.navItem(c.Key("add"), p, "添加设备", a.pair != nil, a.openPair, func() {
-				navLabel(c, p, components.Plus, "添加设备", a.pair != nil)
+			ui.Box().Style(style.Grow(1)).DragWindow()
+			ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(p.Divider), style.Margin(0, 0, 7, 0)).DragWindow()
+			a.navItem(p, "添加设备", a.pair != nil, a.openPair, func() {
+				navLabel(p, components.Plus, "添加设备", a.pair != nil)
 			})
-			a.navItem(c.Key(settingsPage), p, "设置", a.page == settingsPage, func() { a.navigate(settingsPage, "") }, func() {
-				navLabel(c, p, components.Settings, "设置", a.page == settingsPage)
+			a.navItem(p, "设置", a.page == settingsPage, func() { a.navigate(settingsPage, "") }, func() {
+				navLabel(p, components.Settings, "设置", a.page == settingsPage)
 			})
 		})
 	})
 }
 
-func navLabel(c *ui.Context, p theme.Palette, icon *ui.SVG, label string, selected bool) {
+func navLabel(p theme.Palette, icon *ui.SVG, label string, selected bool) {
 	color, weight := p.TextSecondary, 500
 	if selected {
 		color, weight = p.TextPrimary, 600
 	}
-	components.Icon(c, icon, 16, color)
-	ui.Text(c, label).FontSize(14).FontWeight(weight).TextColor(color)
+	components.Icon(icon, 16, color)
+	ui.Text(label).Style(style.FontSize(14), style.FontWeight(style.Weight(weight)), style.TextColor(color))
 }
 
-func (a *App) navItem(c *ui.Context, p theme.Palette, label string, selected bool, click, body func()) {
-	b := ui.ButtonBase(c).Height(35).Shrink(0).Padding(0, 9).Gap(8).Radius(8).
-		Label(label).Selected(selected).AlignItems(ui.Center).Justify(ui.Start).OnClick(click).FocusRingColor(p.BlueFocus)
-	quiet := a.page != settingsPage && a.feed().quiet
-	bg, hover, pressed := ui.Transparent, p.BGHover, p.BGActive
+func (a *App) navItem(p theme.Palette, label string, selected bool, click, body func()) {
+	b := ui.ButtonBase().Style(style.Height(35), style.NoShrink(true), style.Padding(0, 9), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start)).Label(label).Selected(selected).OnClick(click).FocusRingColor(p.BlueFocus)
+	bg, hover, pressed := style.Transparent, p.BGHover, p.BGActive
 	if selected {
 		bg, hover, pressed = p.AccentSoft, p.BGActive, p.BorderSubtle
 	}
-	components.ControlFeedback(b, bg, hover, pressed, quiet, .97).Children(body)
+	components.ControlFeedback(b, bg, hover, pressed, false, .97).Children(body)
+	if a.page != settingsPage {
+		quiet := a.feed().quiet
+		b.Style(style.Dynamic(func() style.Attr {
+			if quiet.Get() {
+				return style.Hover(style.Background(bg))
+			}
+			return style.Hover(style.Background(hover))
+		}))
+	}
 }
 
-func (a *App) header(c *ui.Context, p theme.Palette) {
-	bar := c.TitleBar()
+func (a *App) header(p theme.Palette) {
+	c := ui.Current()
+	bar := c.TitleBar().Get()
 	left := float32(contentInset)
 	if runtime.GOOS != "darwin" {
 		left += bar.Left
@@ -178,36 +209,35 @@ func (a *App) header(c *ui.Context, p theme.Palette) {
 	if a.page == settingsPage {
 		bg = p.BGSidebar
 	}
-	ui.Row(c).Height(titlebarHeight).Shrink(0).Padding(0, bar.Right+6, 0, left).Gap(6).
-		Background(bg).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Row(c).FillHeight().MinWidth(0).Grow(1).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(titlebarHeight), style.NoShrink(true), style.Padding(0, bar.Right+6, 0, left), style.Gap(6), style.Background(bg), style.Align(style.Center)).DragWindow().Children(func() {
+		ui.Row().Style(style.Height(style.Fill), style.MinWidth(0), style.Grow(1), style.Gap(8), style.Align(style.Center)).DragWindow().Children(func() {
 			switch a.page {
 			case allPage:
-				ui.Text(c, "全部内容").FontSize(16).FontWeight(600)
+				ui.Text("全部内容").Style(style.FontSize(16), style.FontWeight(600))
 			case settingsPage:
-				ui.Text(c, "设置").FontSize(16).FontWeight(600)
+				ui.Text("设置").Style(style.FontSize(16), style.FontWeight(600))
 			default:
 				d := a.device(a.page)
 				if d.online {
-					ui.Box(c).Size(7, 7).Radius(4).Shrink(0).Background(p.GreenSolid).Label("在线")
+					ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(p.GreenSolid)).Label("在线")
 				}
-				ui.Text(c, d.DisplayName).SingleLine().Ellipsis("…").MinWidth(0).MaxWidth(168).FontSize(16).FontWeight(600)
-				theme.Technical(ui.Text(c, endpoint(d))).MinWidth(0).FontSize(theme.MetadataSize).SingleLine().Ellipsis("…").TextColor(p.TextSecondary)
+				ui.Text(d.DisplayName).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(168), style.FontSize(16), style.FontWeight(600))
+				theme.Technical(ui.Text(endpoint(d))).Style(style.MinWidth(0), style.FontSize(theme.MetadataSize), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.TextSecondary))
 			}
 		})
 		if a.page != settingsPage {
-			a.searchControl(c.Key("search"), p)
+			a.searchControl(p)
 		}
 		if a.page != allPage && a.page != settingsPage {
-			a.deviceMenu(c, p, a.device(a.page))
+			a.deviceMenu(p, a.device(a.page))
 		}
 		if a.page != settingsPage && bar.Right > 0 {
-			ui.Box(c).Size(1, 14).Shrink(0).Background(p.Divider).DragWindow()
+			ui.Box().Style(style.Width(1), style.Height(14), style.NoShrink(true), style.Background(p.Divider)).DragWindow()
 		}
 	})
 }
 
-func (a *App) searchControl(c *ui.Context, p theme.Palette) {
+func (a *App) searchControl(p theme.Palette) {
 	label := "搜索全部内容"
 	if a.page != allPage {
 		label = "搜索此会话"
@@ -216,37 +246,40 @@ func (a *App) searchControl(c *ui.Context, p theme.Palette) {
 	if a.search.open {
 		width = 184
 	}
-	search := ui.Row(c).Height(34).Shrink(0).Clip().AlignItems(ui.Center).Justify(ui.End)
-	search.Width(search.Animate("width", width, 160*time.Millisecond)).Children(func() {
+	search := ui.Row().Style(style.Height(34), style.NoShrink(true), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.End))
+	search.Style(style.Width(width)).Children(func() {
 		if !a.search.open {
-			components.IconButton(c.Key("open"), p, components.Search, 32, label, false, false, func() { a.search.open = true })
+			components.IconButton(p, components.Search, 32, label, false, false, func() { a.search.open = true; a.invalidate() })
 			return
 		}
-		close := func() { a.search.open, a.search.input = false, "" }
-		ui.Row(c.Key("field")).FillWidth().Height(34).Gap(2).Padding(0, 2, 0, 9).Radius(8).
-			Border(1, p.Divider).Background(p.BGSidebar).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, components.Search, 14, p.TextSecondary)
-			ui.TextInput(c.Key(a.page), &a.search.input).Grow(1).MinWidth(0).Height(32).Padding(0, 3).Label(label).
-				Placeholder(label).FontSize(theme.ControlSize).Lang("zh-CN").Background(ui.Transparent).Border(0, ui.Transparent).
-				FocusRingColor(p.BlueFocus).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyEscape && k.Mods == 0 {
-					k.SetText("")
-					close()
-					return true
-				}
-				return false
-			})
-			components.IconButton(c, p, components.Close, 28, "关闭搜索", false, false, close)
+		close := func() { a.search.open, a.search.input = false, ""; a.observeSearch(); a.invalidate() }
+		ui.Row().Key("field").Style(style.Width(style.Fill), style.Height(34), style.Gap(2), style.Padding(0, 2, 0, 9), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.Divider), style.Background(p.BGSidebar), style.Align(style.Center)).Children(func() {
+			components.Icon(components.Search, 14, p.TextSecondary)
+			query := ui.NewSignal(a.search.input)
+			ui.TextInput(query).OnChange(func() { a.search.input = query.Peek(); a.observeSearch(); a.invalidate() }).
+				Placeholder(label).
+				OnTextKey(func(k ui.TextKey) bool {
+					if k.Key == ui.KeyEscape && k.Mods == 0 {
+						k.SetText("")
+						close()
+						return true
+					}
+					return false
+				}).Key(a.page).Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 3), style.FontSize(theme.ControlSize), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent)).Label(label).
+				Lang("zh-CN").
+				FocusRingColor(p.BlueFocus).AutoFocus()
+
+			components.IconButton(p, components.Close, 28, "关闭搜索", false, false, close)
 		})
 	})
 }
 
-func (a *App) filterControls(c *ui.Context, p theme.Palette, f *feedState) {
+func (a *App) filterControls(p theme.Palette, f *feedState) {
 	for i, label := range filters {
 		kind := contentFilter(i)
-		components.FilterChip(c.Key(kind), p, label, kind == f.filter, f.quiet, func() { a.filter(kind, f.source) })
+		components.FilterChip(p, label, kind == f.filter, f.quiet.Get(), func() { a.filter(kind, f.source) })
 	}
-	ui.Spacer(c)
+	ui.Spacer()
 	label := "来源设备"
 	if f.source != "" {
 		label = a.device(f.source).DisplayName
@@ -255,84 +288,92 @@ func (a *App) filterControls(c *ui.Context, p theme.Palette, f *feedState) {
 	for _, d := range a.devices {
 		items = append(items, components.Action{Label: d.DisplayName, Run: func() { a.filter(f.filter, d.DeviceID) }})
 	}
-	components.Select(c, p, label, "来源设备", 112, f.quiet, items)
+	components.Select(p, label, "来源设备", 112, f.quiet.Get(), items)
 }
 
-func (f *feedState) updateQuietHover(c *ui.Context) {
-	if math.Abs(float64(f.scroll.Y-f.lastY)) > .5 {
-		f.lastY, f.quietUntil = f.scroll.Y, c.Now().Add(160*time.Millisecond)
-	}
-	f.quiet = c.Now().Before(f.quietUntil)
-	if f.quiet {
-		c.After(f.quietUntil.Sub(c.Now()))
-	}
-}
-
-func (a *App) timeline(c *ui.Context, p theme.Palette, f *feedState) {
+func (a *App) timeline(p theme.Palette, f *feedState) {
 	s := &a.search
-	cards, list, err := f.cards, &f.list, f.err
+	cards, list, scroll, err := f.cards, &f.list, f.scroll, f.err
 	if s.query != "" {
-		cards, list, err = s.cards, &s.list, s.err
+		cards, list, scroll, err = s.cards, &s.list, s.scroll, s.err
 	}
 	switch {
 	case err != nil:
-		a.empty(c, p, "读取内容失败", err.Error(), func() {
-			components.Button(c, p, "重试", false, false, func() { a.refreshFeed("") })
+		a.empty(p, "读取内容失败", err.Error(), func() {
+			components.Button(p, "重试", false, false, func() { a.refreshFeed("") })
 		})
 		return
 	case s.query != "" && s.busy && len(cards) == 0:
-		a.empty(c, p, "正在搜索…", "", nil)
+		a.empty(p, "正在搜索…", "", nil)
 		return
 	case s.query != "" && len(cards) == 0:
-		a.empty(c, p, "没有匹配的内容", "", nil)
+		a.empty(p, "没有匹配的内容", "", nil)
 		return
 	case s.query == "" && a.page == allPage && len(a.devices) == 0:
-		a.empty(c, p, "在另一台设备上打开 Localink 扫码配对", "", func() {
-			components.Button(c, p, "添加第一台设备", true, false, a.openPair)
+		a.empty(p, "在另一台设备上打开 Localink 扫码配对", "", func() {
+			components.Button(p, "添加第一台设备", true, false, a.openPair)
 		})
 		return
 	case s.query == "" && !f.loaded:
-		a.empty(c, p, "正在加载…", "", nil)
+		a.empty(p, "正在加载…", "", nil)
 		return
 	case len(cards) == 0 && a.page != allPage:
-		a.empty(c, p, fmt.Sprintf("已与 %s 建立加密局域网连接", a.device(a.page).DisplayName), "拖入文件或直接输入发送", nil)
+		a.empty(p, fmt.Sprintf("已与 %s 建立加密局域网连接", a.device(a.page).DisplayName), "拖入文件或直接输入发送", nil)
 		return
 	case len(cards) == 0:
-		a.empty(c, p, "暂无内容", "", nil)
+		a.empty(p, "暂无内容", "", nil)
 		return
 	}
 	chat := a.page != allPage && s.query == ""
 	more := func() {
-		components.Button(c, p, "加载更早的内容", false, f.quiet, func() {
+		components.Button(p, "加载更早的内容", false, f.quiet.Get(), func() {
 			f.count += pageSize
 			f.list.HoldPlace()
 			a.refreshFeed("")
 		}).Disabled(f.loading)
 	}
-	layout := ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	layout := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
 	layout.Children(func() {
 		if chat && f.more {
-			ui.Row(c).Padding(4).Justify(ui.Center).Children(more)
+			ui.Row().Style(style.Padding(4), style.Justify(style.Center)).Children(func() { ui.Dynamic(more) })
 		}
-		ui.List(c.Key(s.query != ""), list, len(cards)).Grow(1).MinHeight(0).FillWidth().Padding(5, 0).
-			TrackScroll(&f.scroll).Label("内容列表").ItemKey(func(i int) any { return cards[i].MsgID }).
-			Rows(func(row ui.ListRow) { a.drawCard(row.Context, p, f.quiet, cards[row.Index], chat, s.match) })
+		l := ui.List(cards, func(item card) string { return item.MsgID }, func(item card, row ui.ListRow) {
+			ui.Dynamic(func() { a.drawCard(p, f.quiet.Get(), item, chat, s.match) })
+		}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(5, 0)).Label("内容列表")
+		l.TrackScroll(scroll)
+		components.BindScrollQuiet(scroll, f.quiet)
+		*list = l
+		ui.OnCleanup(func() { *list = nil })
+		if chat {
+			if f.target != "" {
+				if i := slices.IndexFunc(cards, func(item card) bool { return item.MsgID == f.target }); i >= 0 {
+					l.ScrollTo(i, style.Center)
+				}
+			} else if f.follow {
+				l.ScrollToEnd()
+			}
+			f.target, f.follow = "", false
+		}
+		ui.Effect(func() {
+			scroll.Y()
+			scroll.MaxY()
+			first, last := l.Visible()
+			a.verifyViewport(cards, first, last, f)
+		})
 		if a.page == allPage && s.query == "" && f.more {
-			ui.Row(c).Padding(4).Justify(ui.Center).Children(more)
+			ui.Row().Style(style.Padding(4), style.Justify(style.Center)).Children(func() { ui.Dynamic(more) })
 		}
 	})
-	first, last := list.Visible()
-	a.verifyViewport(cards, first, last, f)
 }
 
-func (a *App) empty(c *ui.Context, p theme.Palette, title, caption string, action func()) {
-	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(12).Padding(14).Children(func() {
+func (a *App) empty(p theme.Palette, title, caption string, action func()) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(14)).Children(func() {
 		if a.symbol != nil && a.page == allPage && len(a.devices) == 0 && a.search.query == "" {
-			ui.Image(c, a.symbol).Size(72, 72).Fit(ui.Contain)
+			ui.Image(a.symbol).Fit(ui.Contain).Style(style.Width(72), style.Height(72))
 		}
-		ui.Text(c, title).FontSize(17).FontWeight(650)
+		ui.Text(title).Style(style.FontSize(17), style.FontWeight(650))
 		if caption != "" {
-			ui.Text(c, caption).TextColor(p.TextSecondary)
+			ui.Text(caption).Style(style.TextColor(p.TextSecondary))
 		}
 		if action != nil {
 			action()
@@ -340,7 +381,7 @@ func (a *App) empty(c *ui.Context, p theme.Palette, title, caption string, actio
 	})
 }
 
-func (a *App) dropzone(c *ui.Context, p theme.Palette) {
+func (a *App) dropzone(p theme.Palette) {
 	label := "松手后选择接收设备"
 	switch {
 	case a.page != allPage && a.page != settingsPage:
@@ -352,9 +393,7 @@ func (a *App) dropzone(c *ui.Context, p theme.Palette) {
 	}
 	bg := p.BlueBG
 	bg.A = 0xea
-	ui.Column(c).Absolute().Top(50).Bottom(8).Left(8).Right(8).Radius(12).
-		BorderStyle(ui.BorderDashed).Border(2, p.BlueFocus).Background(bg).
-		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(19).Bold().TextColor(p.BlueText)
+	ui.Column().Style(style.Position(style.Absolute), style.Top(50), style.Bottom(8), style.Left(8), style.Right(8), style.Radius(12), style.BorderStyle(style.Dashed), style.BorderWidth(2), style.BorderColor(p.BlueFocus), style.Background(bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Text(label).Style(style.FontSize(19), style.FontWeight(style.Bold), style.TextColor(p.BlueText))
 	})
 }

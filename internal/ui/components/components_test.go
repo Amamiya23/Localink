@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/ui/theme"
 )
@@ -12,14 +13,15 @@ func TestOTPCapsuleAndOneShotToast(t *testing.T) {
 	var toast Toast
 	var copied string
 	frames := 0
-	v := ui.NewTester(func(c *ui.Context) {
+	v := ui.NewTester(func() {
+		c := ui.Current()
 		frames++
 		p := theme.Resolve(theme.System, c.Theme().Dark)
-		OTPCapsule(c, p, "482619", false, func(code string) {
+		OTPCapsule(p, "482619", false, func(code string) {
 			copied = code
 			toast.Show("已复制")
 		})
-		toast.Draw(c, p)
+		toast.Draw(p)
 	}, 440, 300)
 	if err := v.Click("复制验证码 482619"); err != nil {
 		t.Fatal(err)
@@ -39,15 +41,60 @@ func TestOTPCapsuleAndOneShotToast(t *testing.T) {
 	}
 }
 
+func TestToastReplacementRestartsExpiry(t *testing.T) {
+	var toast Toast
+	v := ui.NewTester(func() {
+		p := theme.Resolve(theme.Light, false)
+		Button(p, "复制", false, false, func() { toast.Show("已复制") })
+		toast.Draw(p)
+	}, 440, 300)
+	for range 2 {
+		if err := v.Click("复制"); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(time.Second)
+	}
+	if !v.HasText("已复制") {
+		t.Fatal("first timer dismissed the second toast")
+	}
+	v.Advance(time.Second)
+	if v.HasText("已复制") {
+		t.Fatal("replacement toast did not expire")
+	}
+}
+
+func TestLightboxZoomAndNavigation(t *testing.T) {
+	var box Lightbox
+	box.Open([]Photo{{ID: "1", Name: "第一张"}, {ID: "2", Name: "第二张"}}, 0)
+	loads := 0
+	v := ui.NewTester(func() {
+		box.Draw(PhotoActions{Image: func(Photo) PhotoFrame { loads++; return PhotoFrame{Status: "预览"} }})
+	}, 640, 480)
+	point := ui.Point{X: 320, Y: 240}
+	v.Pinch(point, 2)
+	v.Pinch(point, 1.5)
+	if !v.HasText("1 / 2  ·  300%") || loads != 1 {
+		t.Fatalf("zoom %v, image loads %d", box.Zoom, loads)
+	}
+	v.Key(0, ui.KeyRight)
+	if !v.HasText("第二张") || !v.HasText("2 / 2  ·  100%") {
+		t.Fatal("navigation did not reset zoom")
+	}
+	v.Key(0, ui.KeyEscape)
+	if box.Active() || v.HasText("第二张") {
+		t.Fatal("preview still open")
+	}
+}
+
 func TestDiagnosticClassificationAndRetry(t *testing.T) {
 	for _, test := range []struct {
 		kind  Diagnostic
 		title string
 	}{{AllTimeout, "连接全部超时"}, {ConnectionRefused, "对方拒绝连接"}} {
 		open, retries := true, 0
-		v := ui.NewTester(func(c *ui.Context) {
+		v := ui.NewTester(func() {
 			if open {
-				DiagnosticModal(c, theme.Resolve(theme.Light, false), test.kind, func() { open = false }, func() { retries++ })
+				DiagnosticModal(theme.Resolve(theme.Light, false), test.kind, func() { open = false }, func() { retries++ })
 			}
 		}, 800, 580)
 		if !v.HasText(test.title) {
@@ -70,22 +117,26 @@ func TestModalBackdropPixelsAndFocus(t *testing.T) {
 	for _, mode := range []string{theme.Light, theme.Dark} {
 		t.Run(mode, func(t *testing.T) {
 			p := theme.Resolve(mode, false)
-			var open, blurred bool
+			open := ui.NewSignal(false)
+			var blurred bool
 			var frames, pageClicks int
-			v := ui.NewTester(func(c *ui.Context) {
+			v := ui.NewTester(func() {
+				c := ui.Current()
 				frames++
 				c.SetTheme(p.Widgets())
-				page := ui.Row(c).Fill().Background(p.BGApp)
-				blurred = ModalBackdrop(c, page, p, open)
+				page := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.BGApp))
+				BindBackdrop(page, p, open.Get, func(b bool) { blurred = b })
 				page.Children(func() {
-					ui.Column(c).Width(120).FillHeight().Background(p.Accent).Children(func() {
-						Button(c, p, "打开弹窗", false, false, func() { open = true })
-						Button(c, p, "底层操作", false, false, func() { pageClicks++ })
+					ui.Column().Style(s.Width(120), s.Height(s.Fill), s.Background(p.Accent)).Children(func() {
+						Button(p, "打开弹窗", false, false, func() { open.Set(true) })
+						Button(p, "底层操作", false, false, func() { pageClicks++ })
 					})
 				})
-				if open {
-					Modal(c, p, "预览", 280, func() { open = false }, func() { ui.Text(c, "示例") })
-				}
+				ui.Dynamic(func() {
+					if open.Get() {
+						Modal(p, "预览", 280, func() { open.Set(false) }, func() { ui.Text("示例") })
+					}
+				})
 			}, 800, 580)
 			pageAction, ok := v.Find("底层操作")
 			if !ok {
@@ -109,10 +160,10 @@ func TestModalBackdropPixelsAndFocus(t *testing.T) {
 				t.Fatalf("modal panel was tinted or blurred: %v", px)
 			}
 			v.Key(0, ui.KeyEscape)
-			if open || !blurred {
+			if open.Get() || !blurred {
 				t.Fatal("Escape did not start closing the backdrop")
 			}
-			v.ClickAt(x, y)
+			v.ClickAt(ui.Point{X: x, Y: y})
 			if pageClicks != 0 {
 				t.Fatal("click reached the page during the modal exit")
 			}
@@ -123,7 +174,7 @@ func TestModalBackdropPixelsAndFocus(t *testing.T) {
 			v.Advance(250 * time.Millisecond)
 			before := frames
 			v.Advance(2 * time.Second)
-			if frames != before || v.FramePending() {
+			if frames != before || v.FrameRequested() {
 				t.Fatalf("closed dialog rebuilt %d frames", frames-before)
 			}
 
@@ -146,15 +197,16 @@ func TestControlMotionSettles(t *testing.T) {
 	const width, height = 420, 180
 	var frames, actions int
 	var quiet, selected bool
-	v := ui.NewTester(func(c *ui.Context) {
+	v := ui.NewTester(func() {
+		c := ui.Current()
 		frames++
 		p := theme.Resolve(theme.Light, false)
 		c.SetTheme(p.Widgets())
-		ui.Row(c).Fill().Padding(12).Gap(8).AlignItems(ui.Start).Children(func() {
-			OutlinedButton(c, p, "继续", func() { actions++ })
-			IconButton(c, p, Copy, 33, "复制", false, quiet, func() { actions++ })
-			FilterChip(c, p, "文件", selected, quiet, func() { selected = !selected })
-			OTPCapsule(c, p, "123456", quiet, func(string) { actions++ })
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Gap(8), s.Align(s.Start)).Children(func() {
+			OutlinedButton(p, "继续", func() { actions++ })
+			IconButton(p, Copy, 33, "复制", false, quiet, func() { actions++ })
+			FilterChip(p, "文件", selected, quiet, func() { selected = !selected })
+			OTPCapsule(p, "123456", quiet, func(string) { actions++ })
 		})
 	}, width, height)
 	for _, label := range []string{"继续", "复制", "文件", "复制验证码 123456"} {
@@ -163,14 +215,16 @@ func TestControlMotionSettles(t *testing.T) {
 			t.Fatalf("missing %q", label)
 		}
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		v.Move(x, y)
+		if err := v.Hover(label); err != nil {
+			t.Fatal(err)
+		}
 		v.Advance(60 * time.Millisecond)
-		v.Press(x, y)
-		if !v.FramePending() {
+		v.Press(ui.Point{X: x, Y: y}, 0)
+		if !v.Animating() {
 			t.Fatalf("%q did not start press feedback", label)
 		}
 		v.Advance(75 * time.Millisecond)
-		v.Release(x, y)
+		v.Release(ui.Point{X: x, Y: y})
 		v.Advance(400 * time.Millisecond)
 	}
 	if actions != 3 || !selected {
@@ -181,7 +235,7 @@ func TestControlMotionSettles(t *testing.T) {
 	v.Advance(220 * time.Millisecond)
 	before := frames
 	v.Advance(2 * time.Second)
-	if frames != before || v.FramePending() {
+	if frames != before || v.FrameRequested() {
 		t.Fatalf("control motion rebuilt %d idle frames", frames-before)
 	}
 }

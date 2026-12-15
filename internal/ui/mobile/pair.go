@@ -3,7 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"net"
 	"net/netip"
 	"runtime"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
+	s "github.com/egoist/mygo/style"
 	native "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/mobilebridge"
@@ -40,6 +41,7 @@ func (a *App) openAdd() {
 }
 
 func (a *App) refreshPair() {
+	defer a.invalidate()
 	if a.engine == nil {
 		return
 	}
@@ -84,7 +86,9 @@ func (a *App) leavePair() {
 	a.closeCamera()
 	a.cancelPair()
 	a.session, a.qr = pairing.Session{}, nil
-	a.pairCode, a.manual, a.pairTarget = "", "", ""
+	a.pairCode.Set("")
+	a.manual.Set("")
+	a.pairTarget = ""
 	a.showManual, a.pairErr = false, nil
 	if a.engine != nil {
 		a.engine.ClosePairingSession()
@@ -95,6 +99,7 @@ func (a *App) cancelPair() {
 	if a.pairOp != nil {
 		a.pairOp.cancel()
 		a.pairOp = nil
+		a.invalidate()
 	}
 }
 
@@ -108,7 +113,7 @@ func (a *App) pairByCode() {
 	if a.engine == nil {
 		return
 	}
-	input, manual := a.pairCode, a.manual
+	input, manual := a.pairCode.Peek(), a.manual.Peek()
 	var selected netip.AddrPort
 	for _, d := range a.nearby {
 		if d.DeviceID == a.pairTarget && len(d.CandidateIPs) > 0 {
@@ -129,6 +134,7 @@ func (a *App) runPair(name string, execute func(context.Context, func(string)) (
 	ctx, cancel := context.WithCancel(a.ctx)
 	op := &pairOperation{name: name, cancel: cancel}
 	a.pairOp = op
+	a.invalidate()
 	go func() {
 		defer cancel()
 		d, err := execute(ctx, func(code string) {
@@ -193,6 +199,7 @@ func (a *App) scanQR() {
 			return
 		}
 		a.camera = cam
+		a.invalidate()
 		return
 	}
 	a.work("扫描二维码", func() error {
@@ -213,53 +220,59 @@ func (a *App) closeCamera() {
 	if a.camera != nil {
 		a.camera.Destroy()
 		a.camera = nil
+		a.invalidate()
 	}
 }
 
-func (a *App) addDevice(c *ui.Context, p theme.Palette) {
-	a.header(c, p, "添加设备", "", func() { a.navigate(a.returnTab) }, func() {
-		components.Button(c, p, "我的二维码", false, false, func() {
+func (a *App) addDevice(p theme.Palette) {
+	a.header(p, "添加设备", "", func() { a.navigate(a.returnTab) }, func() {
+		components.Button(p, "我的二维码", false, false, func() {
 			a.closeCamera()
 			a.navigate(qrScreen)
-		}).Radius(17)
+		}).Style(s.Radius(17))
 	})
-	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(13).AlignItems(ui.Stretch).Children(func() {
-			if a.camera != nil {
-				ui.WebView(c, a.camera).Height(206).FillWidth().Radius(24).Clip().Label("相机扫码预览")
-				components.Button(c, p, "关闭相机", false, false, a.closeCamera).AlignSelf(ui.Center)
-			} else {
-				a.scannerPlaceholder(c, p)
-			}
-			a.nearbyList(c, p)
-			if op := a.pairOp; op != nil {
-				surface(c, p, "等待配对", func() {
-					ui.Text(c, "等待 "+op.name).FontSize(14).Bold()
-					if op.sas != "" {
-						a.sas(c, p, op.sas)
-					}
-					components.Button(c, p, "取消", false, false, a.cancelPair).AlignSelf(ui.End)
-				})
-			}
-			a.codePair(c, p)
-			if a.pairErr != nil {
-				ui.Text(c, pairError(a.pairErr)).FontSize(13).TextColor(p.RedText)
-			}
-			components.Button(c, p, "AP 隔离与防火墙排障", false, false, func() {
+	ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch)).Children(func() {
+			ui.Dynamic(func() {
+				a.revision.Get()
+				if a.camera != nil {
+					ui.WebView(a.camera).Style(s.Height(206), s.Width(s.Fill), s.Radius(24), s.Overflow(s.Clip)).Label("相机扫码预览")
+					components.Button(p, "关闭相机", false, false, a.closeCamera).Style(s.AlignSelf(s.Center))
+				} else {
+					a.scannerPlaceholder(p)
+				}
+				a.nearbyList(p)
+				if op := a.pairOp; op != nil {
+					surface(p, "等待配对", func() {
+						ui.Text("等待 "+op.name).Style(s.FontSize(14), s.FontWeight(s.Bold))
+						if op.sas != "" {
+							a.sas(p, op.sas)
+						}
+						components.Button(p, "取消", false, false, a.cancelPair).Style(s.AlignSelf(s.End))
+					})
+				}
+			})
+			a.codePair(p)
+			ui.Dynamic(func() {
+				a.revision.Get()
+				if a.pairErr != nil {
+					ui.Text(pairError(a.pairErr)).Style(s.FontSize(13), s.TextColor(p.RedText))
+				}
+			})
+			components.Button(p, "AP 隔离与防火墙排障", false, false, func() {
 				a.diagnostics(components.DiscoveryHelp, a.probe)
-			}).AlignSelf(ui.Start)
+			}).Style(s.AlignSelf(s.Start))
 		})
 	})
 }
 
-func (a *App) scannerPlaceholder(c *ui.Context, p theme.Palette) {
-	ui.Column(c).Height(206).Radius(24).Gap(12).AlignItems(ui.Center).Justify(ui.Center).
-		Background(p.Accent).Label("扫码框").Children(func() {
-		components.Icon(c, components.Scan, 88, p.AccentFG)
+func (a *App) scannerPlaceholder(p theme.Palette) {
+	ui.Column().Style(s.Height(206), s.Radius(24), s.Gap(12), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent)).Label("扫码框").Children(func() {
+		components.Icon(components.Scan, 88, p.AccentFG)
 		if runtime.GOOS == "android" || runtime.GOOS == "ios" || a.bridge != nil && a.bridge.SupportsCameraQR() {
-			components.TintedButton(c, p, "打开相机扫码", p.AccentFG, p.Accent, false, a.scanQR).Radius(17)
+			components.TintedButton(p, "打开相机扫码", p.AccentFG, p.Accent, false, a.scanQR).Style(s.Radius(17))
 		}
-		components.TintedButton(c, p, "粘贴配对链接", p.AccentFG, p.Accent, false, a.pastePairLink).Radius(17)
+		components.TintedButton(p, "粘贴配对链接", p.AccentFG, p.Accent, false, a.pastePairLink).Style(s.Radius(17))
 	})
 }
 
@@ -269,12 +282,12 @@ func (a *App) probe() {
 	}
 }
 
-func (a *App) nearbyList(c *ui.Context, p theme.Palette) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		sectionTitle(c, p, "附近设备").Grow(1)
-		components.IconButton(c, p, components.Refresh, 32, "刷新附近设备", false, false, a.probe)
+func (a *App) nearbyList(p theme.Palette) {
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		sectionTitle(p, "附近设备").Style(s.Grow(1))
+		components.IconButton(p, components.Refresh, 32, "刷新附近设备", false, false, a.probe)
 	})
-	surface(c, p, "附近设备列表", func() {
+	surface(p, "附近设备列表", func() {
 		count := 0
 		for _, ad := range a.nearby {
 			if _, trusted := a.deviceInfo[ad.DeviceID]; trusted {
@@ -285,126 +298,134 @@ func (a *App) nearbyList(c *ui.Context, p theme.Palette) {
 			if name == "" {
 				name = "附近设备"
 			}
-			ui.Row(c.Key(ad.DeviceID)).FillWidth().Gap(9).MinHeight(42).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, components.DeviceIcon(ad.DeviceType), 21, p.TextSecondary)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).OnClick(func() {
+			ui.Row().Key(ad.DeviceID).Style(s.Width(s.Fill), s.Gap(9), s.MinHeight(42), s.Align(s.Center)).Children(func() {
+				components.Icon(components.DeviceIcon(ad.DeviceType), 21, p.TextSecondary)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).OnClick(func() {
 					a.pairTarget = ad.DeviceID
+					a.invalidate()
 				}).Label("选择 " + name + " 为验证码目标").Children(func() {
-					ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(14).Bold()
+					ui.Text(name).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(s.Bold))
 					if a.pairTarget == ad.DeviceID {
-						ui.Text(c, "验证码配对目标").FontSize(11).TextColor(p.BlueText)
+						ui.Text("验证码配对目标").Style(s.FontSize(11), s.TextColor(p.BlueText))
 					} else if len(ad.CandidateIPs) > 0 {
-						theme.Technical(ui.Text(c, ad.CandidateIPs[0])).FontSize(11).TextColor(p.TextSecondary)
+						theme.Technical(ui.Text(ad.CandidateIPs[0])).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
 					}
 				})
-				components.Button(c, p, "配对", true, false, func() {
+				components.Button(p, "配对", true, false, func() {
 					a.runPair(name+" 确认", func(ctx context.Context, sas func(string)) (storage.Device, error) {
 						return a.engine.RequestPair(ctx, ad, sas)
 					})
-				}).Radius(17).Disabled(a.pairOp != nil)
+				}).Style(s.Radius(17)).Disabled(a.pairOp != nil)
 			})
 		}
 		if count == 0 {
-			ui.Text(c, "暂无附近设备").FontSize(13).TextColor(p.TextSecondary)
+			ui.Text("暂无附近设备").Style(s.FontSize(13), s.TextColor(p.TextSecondary))
 		}
 	})
 }
 
-func (a *App) codePair(c *ui.Context, p theme.Palette) {
-	sectionTitle(c, p, "验证码配对")
-	surface(c, p, "验证码配对表单", func() {
-		a.codeRow(c, p)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c, &a.pairCode).Height(40).Grow(1).MinWidth(0).
-				Label("对方配对码").Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode)
-			components.Button(c, p, "连接", true, false, a.pairByCode).Height(40).Radius(20).
-				Disabled(a.pairOp != nil || strings.TrimSpace(a.pairCode) == "")
+func (a *App) codePair(p theme.Palette) {
+	sectionTitle(p, "验证码配对")
+	surface(p, "验证码配对表单", func() {
+		ui.Dynamic(func() { a.revision.Get(); a.codeRow(p) })
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(a.pairCode).
+				Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(s.Height(40), s.Grow(1), s.MinWidth(0)).
+				Label("对方配对码")
+			components.Button(p, "连接", true, false, a.pairByCode).Style(s.Height(40)).Style(s.Radius(20)).
+				Disabled(func() bool { a.revision.Get(); return a.pairOp != nil || strings.TrimSpace(a.pairCode.Get()) == "" })
 		})
-		components.Button(c, p, "手动输入 IP", false, false, func() { a.showManual = !a.showManual }).AlignSelf(ui.Start)
-		if a.showManual {
-			ui.TextInput(c, &a.manual).Height(39).FillWidth().Label("对方 IP 和端口").Placeholder("IP[:端口]").OnSubmit(a.pairByCode)
-		}
+		components.Button(p, "手动输入 IP", false, false, func() { a.showManual = !a.showManual; a.invalidate() }).Style(s.AlignSelf(s.Start))
+		ui.Show(func() bool { a.revision.Get(); return a.showManual }, func() {
+			ui.TextInput(a.manual).Placeholder("IP[:端口]").OnSubmit(a.pairByCode).Style(s.Height(39), s.Width(s.Fill)).Label("对方 IP 和端口")
+		})
 	})
 }
 
-func countdown(c *ui.Context, expiry time.Time) int {
+func countdown(expiry time.Time) int {
+	c := ui.Current()
 	left := expiry.Sub(c.Now())
 	if left <= 0 {
 		return 0
 	}
-	c.After((left-1)%time.Second + 1)
+	tick := ui.NewSignal(false)
+	tick.Get()
+	ui.OnCleanup(c.After((left-1)%time.Second+1, func() { tick.Set(true) }))
 	return int((left + time.Second - 1) / time.Second)
 }
 
-func (a *App) codeRow(c *ui.Context, p theme.Palette) {
-	seconds := countdown(c, a.session.ExpiresAt)
+func (a *App) codeRow(p theme.Palette) {
+	seconds := countdown(a.session.ExpiresAt)
 	code := a.session.Code
 	if seconds == 0 {
 		code = "— — — —"
 	}
-	ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, "本机配对码").FontSize(13).TextColor(p.TextSecondary)
-			theme.Technical(ui.Text(c, code)).FontSize(33).Bold().Label("本机 4 位配对码")
+	ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text("本机配对码").Style(s.FontSize(13), s.TextColor(p.TextSecondary))
+			theme.Technical(ui.Text(code)).Style(s.FontSize(33), s.FontWeight(s.Bold)).Label("本机 4 位配对码")
 		})
-		theme.Technical(ui.Text(c, fmt.Sprintf("%ds", seconds))).FontSize(12).TextColor(p.TextSecondary)
-		components.IconButton(c, p, components.Copy, 36, "复制本机配对码", true, false, func() { a.copyText(code) }).
-			Radius(18).Disabled(seconds == 0)
-		components.IconButton(c, p, components.Refresh, 36, "刷新配对码", false, false, a.refreshPair)
+		theme.Technical(ui.Textf("%ds", seconds)).Style(s.FontSize(12)).Style(s.TextColor(p.TextSecondary))
+		components.IconButton(p, components.Copy, 36, "复制本机配对码", true, false, func() { a.copyText(code) }).
+			Style(s.Radius(18)).Disabled(seconds == 0)
+		components.IconButton(p, components.Refresh, 36, "刷新配对码", false, false, a.refreshPair)
 	})
 }
 
-func (a *App) myQR(c *ui.Context, p theme.Palette) {
-	a.header(c, p, "我的二维码", "", func() { a.navigate(addScreen) }, nil)
-	ui.Column(c).Grow(1).MinHeight(0).Gap(19).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+func (a *App) myQR(p theme.Palette) {
+	c := ui.Current()
+	a.header(p, "我的二维码", "", func() { a.navigate(addScreen) }, nil)
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(19), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		visible := a.qr != nil && c.Now().Before(a.session.ExpiresAt)
-		ui.Column(c).Size(244, 244).AlignItems(ui.Center).Justify(ui.Center).Radius(24).Background(p.Paper).
+		ui.Column().Style(s.Width(244), s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Radius(24), s.Background(p.Paper)).
 			Label("本机配对二维码").Children(func() {
 			if visible {
-				ui.Image(c, a.qr).Size(220, 220).Fit(ui.Contain)
+				ui.Image(a.qr).Fit(ui.Contain).Style(s.Width(220), s.Height(220))
 			} else {
-				ui.Text(c, "二维码已过期").TextColor(theme.Resolve(theme.Light, false).TextSecondary)
+				ui.Text("二维码已过期").Style(s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
 			}
 		})
-		ui.Column(c).Width(282).Padding(14).Radius(18).Background(p.BGSurface).Children(func() { a.codeRow(c, p) })
-		components.Button(c, p, "复制配对链接", false, false, func() { a.copyText(a.session.QRURI) }).Disabled(!visible)
+		ui.Column().Style(s.Width(282), s.Padding(14), s.Radius(18), s.Background(p.BGSurface)).Children(func() { a.codeRow(p) })
+		components.Button(p, "复制配对链接", false, false, func() { a.copyText(a.session.QRURI) }).Disabled(!visible)
 	})
 }
 
-func (a *App) closeModal() { a.modal = nil }
+func (a *App) updateDialog() { a.dialogRevision.Set(a.dialogRevision.Peek() + 1) }
+func (a *App) closeModal()   { a.modal = nil; a.updateDialog() }
 
 func (a *App) diagnostics(kind components.Diagnostic, retry func()) {
-	a.modal = func(c *ui.Context) {
-		components.DiagnosticModal(c, a.palette(c), kind, a.closeModal, func() {
+	defer a.updateDialog()
+	a.modal = func() {
+		components.DiagnosticModal(a.palette(), kind, a.closeModal, func() {
 			a.closeModal()
 			retry()
 		})
 	}
 }
 
-func (a *App) incomingPair(c *ui.Context, p theme.Palette) {
+func (a *App) incomingPair(p theme.Palette) {
 	req := *a.pairPending
-	seconds := countdown(c, req.ExpiresAt)
+	seconds := countdown(req.ExpiresAt)
 	reject := func() { a.respondPair(req, false) }
 	kind := "桌面端"
 	if req.DeviceType == "mobile" {
 		kind = "移动端"
 	}
-	components.Modal(c, p, "收到配对请求", 360, reject, func() {
-		ui.Text(c, req.DisplayName+"（"+kind+"）").FontSize(15).Bold()
-		a.sas(c, p, req.SASCode)
-		theme.Technical(ui.Text(c, fmt.Sprintf("%ds", seconds))).FontSize(12).TextColor(p.TextSecondary).AlignSelf(ui.Center)
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			components.Button(c, p, "拒绝", false, false, reject).Disabled(a.responding)
-			components.Button(c, p, "确认配对", true, false, func() { a.respondPair(req, true) }).Disabled(a.responding || seconds == 0)
+	components.Modal(p, "收到配对请求", 360, reject, func() {
+		ui.Text(req.DisplayName+"（"+kind+"）").Style(s.FontSize(15), s.FontWeight(s.Bold))
+		a.sas(p, req.SASCode)
+		theme.Technical(ui.Textf("%ds", seconds)).Style(s.FontSize(12)).Style(s.TextColor(p.TextSecondary)).Style(s.AlignSelf(s.Center))
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			components.Button(p, "拒绝", false, false, reject).Disabled(a.responding)
+			components.Button(p, "确认配对", true, false, func() { a.respondPair(req, true) }).Disabled(a.responding || seconds == 0)
 		})
 	})
 }
 
-func (a *App) sas(c *ui.Context, p theme.Palette, code string) {
-	ui.Row(c).Height(48).Gap(10).Radius(14).Background(p.AccentSoft).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, "安全核对码").FontSize(12).TextColor(p.TextSecondary)
-		theme.Technical(ui.Text(c, code)).FontSize(25).Bold()
+func (a *App) sas(p theme.Palette, code string) {
+	ui.Row().Style(s.Height(48), s.Gap(10), s.Radius(14), s.Background(p.AccentSoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text("安全核对码").Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+		theme.Technical(ui.Text(code)).Style(s.FontSize(25), s.FontWeight(s.Bold))
 	})
 }
 
@@ -413,6 +434,7 @@ func (a *App) respondPair(req pairing.IncomingRequest, accept bool) {
 		return
 	}
 	a.responding = true
+	a.invalidate()
 	a.work("处理配对请求", func() error {
 		err := a.engine.RespondPairRequest(req.RequestID, accept)
 		a.post(func() {

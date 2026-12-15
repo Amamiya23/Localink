@@ -65,8 +65,7 @@ func visible(t *testing.T, v *ui.Tester, name string) ui.Rect {
 
 func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
-	frames := 0
-	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c) }, 390, 844)
+	v := ui.NewTester(a.view, 390, 844)
 	visible(t, v, "底部分体 Dock")
 	click(t, v, "添加第一台设备")
 	visible(t, v, "扫码框")
@@ -91,7 +90,7 @@ func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	if !a.modalBlur {
 		t.Fatal("Quick Send did not blur the page")
 	}
-	v.ClickAt(12, 100)
+	v.ClickAt(ui.Point{X: 12, Y: 100})
 	if a.quick {
 		t.Fatal("clicking the scrim did not close the sheet")
 	}
@@ -100,18 +99,18 @@ func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	v.Advance(250 * time.Millisecond)
 	grabber := visible(t, v, "下拉关闭")
 	x, y := grabber.X+grabber.W/2, grabber.Y+grabber.H/2
-	v.TouchDown(1, x, y)
-	v.TouchMove(1, x, y+60)
-	v.TouchMove(1, x, y+100)
-	v.TouchUp(1, x, y+100)
+	v.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
+	v.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y + 60})
+	v.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y + 100})
+	v.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y + 100})
 	if a.quick {
 		t.Fatal("swiping down did not close Quick Send")
 	}
 	v.Advance(time.Second)
-	before := frames
+	before := v.Stats()
 	v.Advance(2 * time.Second)
-	if frames != before || v.FramePending() {
-		t.Fatalf("idle mobile view rebuilt %d frames", frames-before)
+	if after := v.Stats(); after.Made != before.Made || after.Frames > before.Frames+1 {
+		t.Fatalf("idle mobile view built %d nodes in %d frames", after.Made-before.Made, after.Frames-before.Frames)
 	}
 }
 
@@ -131,6 +130,7 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 	a.feed = []feedCard{{Message: storage.Message{MsgID: "large", MsgType: storage.MessageFile, ConvID: "peer_work", OriginDeviceID: "work"},
 		files: []storage.Attachment{{AttID: "video", FileName: "demo.mov", FileSize: 620 << 20,
 			Local: storage.AttachmentLocal{State: storage.RemoteOnly, Tier: storage.TierNone}}}}}
+	a.invalidate()
 	v.Frame()
 	pull := visible(t, v, "拉取文件（620.0 MiB）")
 	if pull.W < 245 {
@@ -141,6 +141,7 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 	}
 	a.pairPending = &pairing.IncomingRequest{RequestID: "test", DisplayName: "Mac", DeviceType: "desktop",
 		SASCode: "4829", ExpiresAt: time.Now().Add(time.Minute)}
+	a.invalidate()
 	v.Frame()
 	v.Advance(250 * time.Millisecond)
 	visible(t, v, "收到配对请求")
@@ -227,6 +228,7 @@ func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
 	}
 	visible(t, v, "缩略图")
 	a.feed[0].files[0].Local = storage.AttachmentLocal{State: storage.Ready, Locator: path}
+	a.invalidate()
 	v.Frame()
 	if v.HasText("缩略图") || a.fullPhoto.Bitmap == nil {
 		t.Fatal("preview did not replace the thumbnail with the available original")
@@ -282,16 +284,12 @@ func TestMobileStorageSegmentsAndThreshold(t *testing.T) {
 		t.Fatal("storage bar did not paint three distinct segments")
 	}
 	click(t, v, "更改按需拉取阈值")
-	if err := v.ChooseMenuItem("始终自动"); err != nil {
-		t.Fatal(err)
-	}
+	click(t, v, "始终自动")
 	if got := setting[int64](a, "mobile.lazy_pull_threshold_mb"); got != 0 {
 		t.Fatalf("threshold setting %d, want 0", got)
 	}
 	click(t, v, "更改按需拉取阈值")
-	if err := v.ChooseMenuItem("> 50 MB"); err != nil {
-		t.Fatal(err)
-	}
+	click(t, v, "> 50 MB")
 	if got := setting[int64](a, "mobile.lazy_pull_threshold_mb"); got != 50 {
 		t.Fatalf("threshold setting %d, want 50", got)
 	}

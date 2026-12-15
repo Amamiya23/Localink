@@ -59,12 +59,13 @@ type App struct {
 	page             string
 	feeds            map[string]*feedState
 	drafts           map[string]*draft
-	settingsScroll   ui.ScrollState
+	settingsScroll   *ui.ScrollState
+	changed          *ui.Signal[uint64]
 	search           searchState
 	pair             *pairingView
 	incoming         *incomingPair
 	pairWork         chan struct{}
-	modal            func(*ui.Context)
+	modal            func()
 	modalBlur        bool
 	preview          components.Lightbox
 	previewFiles     []storage.Attachment
@@ -81,6 +82,7 @@ func New(e *engine.Engine) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	symbol, _ := ui.DecodeBitmap(assets.SymbolPNG)
 	return &App{
+		changed: ui.NewSignal(uint64(0)), settingsScroll: ui.NewScrollState(),
 		engine: e, ctx: ctx, cancel: cancel, symbol: symbol, trayID: "localink", canLaunchAtLogin: true,
 		run: func(fn func()) { go fn() }, post: func(fn func()) { mygo.RunOnMain(fn) },
 		feeds: make(map[string]*feedState), drafts: make(map[string]*draft),
@@ -279,12 +281,15 @@ func (a *App) applyEvents(events []engine.Event) {
 
 func (a *App) feedHasTransfer(events []engine.Event) bool {
 	list := a.feed()
-	cards, state := list.cards, &list.list
+	cards, state := list.cards, list.list
 	if a.search.query != "" {
-		cards, state = a.search.cards, &a.search.list
+		cards, state = a.search.cards, a.search.list
+	}
+	if state == nil {
+		return false
 	}
 	first, last := state.Visible()
-	for i := max(0, first); i <= min(len(cards)-1, last); i++ {
+	for i := max(0, first); i < min(len(cards), last); i++ {
 		card := cards[i]
 		for _, att := range card.files {
 			for _, ev := range events {
@@ -308,9 +313,7 @@ func (a *App) main(fn func()) {
 }
 
 func (a *App) invalidate() {
-	if a.window != nil {
-		a.window.Invalidate()
-	}
+	a.changed.Set(a.changed.Peek() + 1)
 }
 
 func (a *App) do(label string, fn func() error) {

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
 	"net"
@@ -81,7 +82,8 @@ func testApp(t *testing.T, e *engine.Engine) *App {
 func click(t *testing.T, v *ui.Tester, text string) {
 	t.Helper()
 	if err := v.Click(text); err != nil {
-		t.Fatalf("click %q: %v; visible %v", text, err, v.Texts())
+		r, _ := v.Find(text)
+		t.Fatalf("click %q (%+v): %v; visible %v", text, r, err, v.Texts())
 	}
 }
 
@@ -99,6 +101,40 @@ func mustVisible(t *testing.T, v *ui.Tester, label string) ui.Rect {
 		t.Fatalf("missing element %q; visible %v", label, v.Texts())
 	}
 	return r
+}
+
+func TestFeedViewportAndWheelHover(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.navigate(peer, "")
+	f := a.feed()
+	for i := range 40 {
+		id := fmt.Sprint(i)
+		f.cards = append(f.cards, card{
+			Message: storage.Message{MsgID: id, OriginDeviceID: peer, MsgType: storage.MessageText, TextContent: id},
+			files:   []storage.Attachment{{AttID: id}},
+		})
+	}
+	f.follow = false
+	v := ui.NewTester(a.view, 960, 700)
+	first, end := f.list.Visible()
+	if first >= end || end >= len(f.cards) {
+		t.Fatalf("expected partially visible list, got [%d,%d)", first, end)
+	}
+	visible := func(i int) bool {
+		return a.feedHasTransfer([]engine.Event{{Type: engine.EventProgress, AttID: f.cards[i].files[0].AttID}})
+	}
+	if !visible(end-1) || visible(end) {
+		t.Errorf("transfer visibility should end before row %d", end)
+	}
+	v.Scroll(ui.Point{X: 600, Y: 340}, 0, 180)
+	if f.scroll.Y() == 0 || !f.quiet.Peek() {
+		t.Fatalf("wheel should suppress hover, scroll Y=%v", f.scroll.Y())
+	}
+	v.Advance(200 * time.Millisecond)
+	if f.quiet.Peek() {
+		t.Fatal("hover stayed disabled after scrolling stopped")
+	}
 }
 
 func TestShortChatMessageKeepsHeaderOnOneLine(t *testing.T) {
@@ -122,7 +158,7 @@ func TestShortChatMessageKeepsHeaderOnOneLine(t *testing.T) {
 func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
 	a := testApp(t, testEngine(t, "首次启动"))
 	frames := 0
-	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c) }, 960, 700)
+	v := ui.NewTester(func() { frames++; a.view() }, 960, 700)
 	has(t, v, "在另一台设备上打开 Localink 扫码配对")
 	click(t, v, "添加第一台设备")
 	if a.pair == nil || a.pair.qr == nil || len(a.pair.session.Code) != 4 {
@@ -172,7 +208,7 @@ func TestFirstRunPairingCountdownAndIdle(t *testing.T) {
 	v.Advance(time.Second)
 	before := frames
 	v.Advance(2 * time.Second)
-	if frames != before || v.FramePending() {
+	if frames != before || v.FrameRequested() {
 		t.Fatalf("closed modal rebuilt %d frames in 2 seconds", frames-before)
 	}
 }
@@ -217,9 +253,7 @@ func TestAggregateFiltersFTSDebounceAndSearchJump(t *testing.T) {
 		t.Fatal("link filter did not restrict the aggregate list")
 	}
 	click(t, v, "来源设备")
-	if err := v.ChooseMenuItem("对端 B"); err != nil {
-		t.Fatal(err)
-	}
+	click(t, v, "对端 B")
 	if a.feed().source != peer {
 		t.Fatalf("source filter selected %q", a.feed().source)
 	}
@@ -228,11 +262,12 @@ func TestAggregateFiltersFTSDebounceAndSearchJump(t *testing.T) {
 		t.Fatal("opening search did not focus its input")
 	}
 	v.Type("共同标记")
-	v.Advance(219 * time.Millisecond)
+	// Type and Advance each finish with a 16 ms frame.
+	v.Advance(searchDelay - 2*16*time.Millisecond - time.Millisecond)
 	if len(a.search.cards) != 0 || !a.search.busy {
 		t.Fatal("search ran before debounce")
 	}
-	v.Advance(time.Millisecond)
+	v.Frame()
 	if len(a.search.cards) != 1 || a.search.cards[0].MsgID != link.MsgID {
 		t.Fatalf("FTS search returned %+v", a.search.cards)
 	}
@@ -336,11 +371,12 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	v := ui.NewTester(a.view, 960, 700)
 	r := mustVisible(t, v, "打开文件 "+att.FileName)
 	x, y := r.X+12, r.Y+12
-	v.Press(x, y)
-	v.Move(x+35, y)
-	v.Release(x+35, y)
+	v.Press(ui.Point{X: x, Y: y}, 0)
+	v.MoveTo(ui.Point{X: x + 35, Y: y})
+	v.Release(ui.Point{X: x + 35, Y: y})
 	has(t, v, "请先拉取到本地后再拖出")
 	a.active[att.AttID] = blob.ActiveTransfer{AttID: att.AttID, BytesDone: 1024, TotalBytes: 2048, SpeedBPS: 1024}
+	a.invalidate()
 	v.Frame()
 	mustVisible(t, v, "取消传输")
 	has(t, v, "50%")
@@ -351,26 +387,29 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	click(t, v, "取消传输")
 	delete(a.active, att.AttID)
 	a.failed[att.AttID] = true
+	a.invalidate()
 	v.Frame()
 	has(t, v, "传输未完成 · 点击从头重试")
 	f.cards[0].files[0].Local.State = storage.SourceModified
+	a.invalidate()
 	v.Frame()
 	mustVisible(t, v, "拉取最新版")
 	f.cards[0].files[0].Local.State = storage.SourceMissing
+	a.invalidate()
 	v.Frame()
 	mustVisible(t, v, "重新关联")
 	if err := v.RightClick("打开文件 " + att.FileName); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(v.Menu(), "/"), "重新关联") {
-		t.Fatalf("relink missing from context menu: %v", v.Menu())
-	}
-	v.CloseMenu()
+	has(t, v, "在文件夹中显示")
+	has(t, v, "重新关联")
+	v.Key(0, ui.KeyEscape)
 	var photos []storage.Attachment
 	for _, name := range []string{"1.png", "2.png", "3.png", "4.png", "5.png"} {
 		photos = append(photos, storage.Attachment{AttID: name, FileName: name})
 	}
 	f.cards = []card{{Message: storage.Message{MsgID: "gallery", OriginDeviceID: peer, MsgType: storage.MessageMediaGroup}, files: photos}}
+	a.invalidate()
 	v.Frame()
 	has(t, v, "+1")
 	click(t, v, "预览 1.png")
@@ -385,7 +424,7 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	if a.modalBlur {
 		t.Fatal("opaque lightbox blurred the desktop")
 	}
-	v.Wheel(455, 300, 0, -120)
+	v.Wheel(ui.Point{X: 455, Y: 300}, 0, -120, false, 0)
 	if a.preview.Zoom <= 1 {
 		t.Fatalf("wheel zoom = %f", a.preview.Zoom)
 	}
@@ -417,9 +456,9 @@ func TestDesktopGalleryLoadsLocalImageAtDisplayResolution(t *testing.T) {
 	}
 	att := storage.Attachment{AttID: "local", Local: storage.AttachmentLocal{State: storage.Ready, Locator: path}}
 	var bitmap *ui.Bitmap
-	v := ui.NewTester(func(c *ui.Context) {
-		button := ui.ButtonBase(c)
-		bitmap = a.galleryImage(button, att)
+	v := ui.NewTester(func() {
+		image := a.galleryImage(att)
+		ui.Effect(func() { bitmap = image.Get() })
 	}, 400, 300)
 	v.Frame()
 	if bitmap == nil {
@@ -434,29 +473,27 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	a := testApp(t, testEngine(t, "设置测试"))
 	frames := 0
 	var dark bool
-	v := ui.NewTester(func(c *ui.Context) { frames++; a.view(c); dark = c.Theme().Dark }, 960, 700)
+	v := ui.NewTester(func() { c := ui.Current(); frames++; a.view(); ui.Effect(func() { dark = c.Theme().Dark }) }, 960, 700)
 	click(t, v, "设置")
 	has(t, v, "常规")
 	has(t, v, "传输与存储")
 	click(t, v, "缩略图缓存上限（MiB）")
-	if err := v.ChooseMenuItem("自定义…"); err != nil {
-		t.Fatal(err)
-	}
+	click(t, v, "自定义…")
 	v.Key(ui.Cmd, ui.KeyA)
 	v.Type("275")
 	click(t, v, "保存")
 	if value := setting[int64](a.settings, "storage.thumb_cache_limit_mb"); value != 275 {
 		t.Fatalf("custom cache limit was saved as %d", value)
 	}
+	// The exiting modal still blocks clicks until its backdrop clears.
+	v.Advance(200 * time.Millisecond)
 	click(t, v, "切换外观")
-	if err := v.ChooseMenuItem("深色"); err != nil {
-		t.Fatal(err)
-	}
+	click(t, v, "深色")
 	v.Frame()
 	if !dark || setting[string](a.settings, "ui.theme") != "dark" {
 		t.Fatal("dark theme not applied or saved")
 	}
-	v.Scroll(600, 470, 0, 700)
+	v.Scroll(ui.Point{X: 600, Y: 470}, 0, 700)
 	has(t, v, "网络与安全")
 	has(t, v, "关于")
 	if _, ok := v.Find("允许已信任设备局域网重连探测"); ok {
@@ -474,7 +511,7 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	v.Advance(2 * time.Second)
 	before := frames
 	v.Advance(2 * time.Second)
-	if frames != before || v.FramePending() {
+	if frames != before || v.FrameRequested() {
 		t.Fatalf("idle view rebuilt %d frames in 2 seconds", frames-before)
 	}
 }
@@ -506,11 +543,11 @@ func TestAggregateDropConfirmsBeforeQueueing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("drag and drop"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if !v.DragFiles(500, 250) {
+	if !v.DragFiles(ui.Point{X: 500, Y: 250}) {
 		t.Fatal("the aggregate view rejected a file drag")
 	}
 	has(t, v, "松手后确认发送给 对端 B")
-	if !v.DropFiles(500, 250, path) {
+	if !v.DropFiles(ui.Point{X: 500, Y: 250}, path) {
 		t.Fatal("the aggregate view rejected a file drop")
 	}
 	if msgs, err := left.ListMessages(t.Context(), "peer_"+peer, "", 10); err != nil || len(msgs) != 0 {
@@ -551,6 +588,7 @@ func TestDesktopControlsFitMinimumWindow(t *testing.T) {
 	}
 	click(t, v, a.devices[0].DisplayName)
 	a.feed().cards = []card{message, file}
+	a.invalidate()
 	v.Frame()
 	fits(body, 17)
 	fits("打开文件 "+fileName, 42)

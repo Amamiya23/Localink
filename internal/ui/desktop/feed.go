@@ -49,33 +49,32 @@ type card struct {
 	files     []storage.Attachment
 	delivered bool
 }
-
 type feedState struct {
-	list       ui.ListState
-	scroll     ui.ScrollState
-	lastY      float32
-	quietUntil time.Time
-	quiet      bool
-	count      int
-	filter     contentFilter
-	source     string
-	cards      []card
-	more       bool
-	loaded     bool
-	loading    bool
-	dirty      bool
-	revision   uint64
-	err        error
-	verifyIDs  []string
+	list      *ui.ListElement[card, string]
+	scroll    *ui.ScrollState
+	target    string
+	follow    bool
+	quiet     *ui.Signal[bool]
+	count     int
+	filter    contentFilter
+	source    string
+	cards     []card
+	more      bool
+	loaded    bool
+	loading   bool
+	dirty     bool
+	revision  uint64
+	err       error
+	verifyIDs []string
 }
-
 type searchState struct {
 	open         bool
 	input, query string
 	at           time.Time
 	cancel       context.CancelFunc
 	revision     uint64
-	list         ui.ListState
+	list         *ui.ListElement[card, string]
+	scroll       *ui.ScrollState
 	cards        []card
 	err          error
 	busy         bool
@@ -85,7 +84,7 @@ type searchState struct {
 func (a *App) feed() *feedState {
 	f := a.feeds[a.page]
 	if f == nil {
-		f = &feedState{count: pageSize}
+		f = &feedState{count: pageSize, scroll: ui.NewScrollState(), quiet: ui.NewSignal(false)}
 		a.feeds[a.page] = f
 	}
 	return f
@@ -168,7 +167,7 @@ func (a *App) filter(kind contentFilter, source string) {
 		return
 	}
 	f.filter, f.source, f.count = kind, source, pageSize
-	f.list, f.scroll = ui.ListState{}, ui.ScrollState{}
+	f.list, f.scroll = nil, ui.NewScrollState()
 	f.loaded, f.loading = false, false
 	a.refreshFeed("")
 }
@@ -225,14 +224,12 @@ func (a *App) refreshFeed(target string) {
 				return
 			}
 			if err == nil {
-				atEnd := !f.loaded || f.list.AtEnd()
+				atEnd := !f.loaded || f.list != nil && f.list.AtEnd()
 				f.cards, f.more, f.count = cards, more, count
 				if target != "" {
-					if i := slices.IndexFunc(cards, func(card card) bool { return card.MsgID == target }); i >= 0 {
-						f.list.ScrollTo(i, ui.Center)
-					}
+					f.target = target
 				} else if page != allPage && atEnd {
-					f.list.ScrollToEnd()
+					f.follow = true
 				}
 			}
 			f.err, f.loaded, f.loading = err, true, false
@@ -273,13 +270,14 @@ func (a *App) cancelSearch() {
 	a.search.revision++
 }
 
-func (a *App) observeSearch(c *ui.Context) {
+func (a *App) observeSearch() {
+	c := ui.Current()
 	s := &a.search
 	query := strings.TrimSpace(s.input)
 	if s.query != query {
 		a.cancelSearch()
 		s.query, s.cards, s.err = query, nil, nil
-		s.list = ui.ListState{}
+		s.list, s.scroll = nil, ui.NewScrollState()
 		s.at, s.busy = time.Time{}, query != ""
 		s.match = nil
 		if query != "" {
@@ -293,7 +291,12 @@ func (a *App) observeSearch(c *ui.Context) {
 		return
 	}
 	if delay := s.at.Sub(c.Now()); delay > 0 {
-		c.After(delay)
+		revision := s.revision
+		c.After(delay, func() {
+			if revision == s.revision {
+				a.observeSearch()
+			}
+		})
 		return
 	}
 	s.at = time.Time{}
@@ -328,9 +331,9 @@ func (a *App) startSearch() {
 }
 
 func (a *App) verifyViewport(cards []card, first, last int, f *feedState) {
-	first, last = max(0, first), min(len(cards)-1, last)
+	first, last = max(0, first), min(len(cards), last)
 	var ids []string
-	for i := first; i <= last; i++ {
+	for i := first; i < last; i++ {
 		for _, att := range cards[i].files {
 			if att.Local.Locator != "" {
 				ids = append(ids, att.AttID)

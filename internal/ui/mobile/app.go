@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/assets"
 	"localink/internal/core/discovery"
@@ -66,11 +67,14 @@ type App struct {
 	stats           engine.StorageStats
 	deviceSeq       uint64
 	settingsSeq     uint64
+	devicesLoaded   uint64
+	settingsLoaded  uint64
 	port            int
-	drafts          map[string]*string
-	quickText       string
+	drafts          map[string]*ui.Signal[string]
+	quickText       *ui.Signal[string]
+	revision        *ui.Signal[uint64]
+	dialogRevision  *ui.Signal[uint64]
 	quick, picker   bool
-	sheetOffset     ui.Point
 	sheetTouch      ui.Touch
 	sheetDragging   bool
 	pendingShares   []mobilebridge.SharePayload
@@ -81,11 +85,11 @@ type App struct {
 	feedSeq     uint64
 	feedLimit   int
 	feedMore    bool
-	list        ui.ListState
-	scroll      ui.ScrollState
-	lastY       float32
-	quietUntil  time.Time
-	quiet       bool
+	list        *ui.ListElement[feedCard, string]
+	scroll      *ui.ScrollState
+	pageScroll  *ui.ScrollState
+	scrollTo    int
+	scrollAlign s.Alignment
 	filter      int
 	source      string
 	searchOpen  bool
@@ -98,8 +102,8 @@ type App struct {
 
 	session     pairing.Session
 	qr          *ui.Bitmap
-	pairCode    string
-	manual      string
+	pairCode    *ui.Signal[string]
+	manual      *ui.Signal[string]
 	showManual  bool
 	pairTarget  string
 	pairOp      *pairOperation
@@ -107,7 +111,7 @@ type App struct {
 	responding  bool
 	pairErr     error
 
-	modal         func(*ui.Context)
+	modal         func()
 	modalBlur     bool
 	toast         components.Toast
 	preview       components.Lightbox
@@ -125,7 +129,10 @@ func New(e *engine.Engine) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	symbol, _ := ui.DecodeBitmap(assets.SymbolPNG)
 	a := &App{engine: e, ctx: ctx, cancel: cancel, symbol: symbol, feedLimit: 60,
-		drafts: make(map[string]*string), failed: make(map[string]bool), verified: make(map[string]bool),
+		drafts: make(map[string]*ui.Signal[string]), failed: make(map[string]bool), verified: make(map[string]bool),
+		quickText: ui.NewSignal(""), pairCode: ui.NewSignal(""), manual: ui.NewSignal(""),
+		revision: ui.NewSignal(uint64(0)), dialogRevision: ui.NewSignal(uint64(0)),
+		scroll: ui.NewScrollState(), pageScroll: ui.NewScrollState(), scrollTo: -1,
 		run: func(fn func()) { go fn() }, dispatch: mygo.RunOnMain}
 	if e != nil {
 		a.bridge = e.MobileBridge()
@@ -205,9 +212,7 @@ func (a *App) OpenURL(uri string) {
 }
 
 func (a *App) invalidate() {
-	if a.window != nil {
-		a.window.Invalidate()
-	}
+	a.revision.Set(a.revision.Peek() + 1)
 }
 
 func (a *App) post(fn func()) {
@@ -327,6 +332,7 @@ func (a *App) refreshDevices() {
 				return
 			}
 			a.conversations, a.deviceInfo, a.online, a.previews = conversations, info, online, previews
+			a.devicesLoaded = revision
 			if a.page == chatScreen {
 				if _, ok := info[a.peer]; !ok {
 					a.navigate(a.returnTab)
@@ -400,7 +406,7 @@ func (a *App) refreshFeed() {
 				if a.jumpMsgID != "" {
 					for i, card := range cards {
 						if card.MsgID == a.jumpMsgID {
-							a.list.ScrollTo(i, ui.Center)
+							a.scrollTo, a.scrollAlign = i, s.Center
 							a.jumpMsgID = ""
 							break
 						}
@@ -410,7 +416,7 @@ func (a *App) refreshFeed() {
 						a.refreshFeed()
 					}
 				} else if oldLen == 0 && len(cards) > 0 {
-					a.list.ScrollTo(len(cards)-1, ui.End)
+					a.scrollTo, a.scrollAlign = len(cards)-1, s.End
 				}
 			}
 		})
@@ -437,8 +443,8 @@ func (a *App) navigate(page screen) {
 	a.feed, a.feedErr, a.feedLimit = nil, nil, 60
 	a.feedMore = false
 	a.jumpMsgID = ""
-	a.list, a.scroll = ui.ListState{}, ui.ScrollState{}
-	a.lastY, a.quietUntil, a.quiet = 0, time.Time{}, false
+	a.scroll, a.pageScroll, a.scrollTo = ui.NewScrollState(), ui.NewScrollState(), -1
+	a.invalidate()
 	if page == settingsScreen {
 		a.refreshSettings()
 	}
@@ -457,7 +463,8 @@ func (a *App) openChat(peer, msg string) {
 	}
 }
 
-func (a *App) search(c *ui.Context) {
+func (a *App) search() {
+	c := ui.Current()
 	if !a.searchOpen {
 		return
 	}
@@ -470,7 +477,7 @@ func (a *App) search(c *ui.Context) {
 		return
 	}
 	if left := a.searchDue.Sub(now); left > 0 {
-		c.After(left)
+		c.After(left, a.search)
 		return
 	}
 	a.searched, a.searchDue = value, time.Time{}
@@ -479,8 +486,9 @@ func (a *App) search(c *ui.Context) {
 		a.searchMatch = regexp.MustCompile("(?i)" + regexp.QuoteMeta(value))
 	}
 	a.feed, a.feedErr = nil, nil
-	a.list = ui.ListState{}
+	a.scroll.ScrollTo(0, 0)
 	a.refreshFeed()
+	a.invalidate()
 }
 
 func (a *App) notify(text string) { a.toast.Show(text) }

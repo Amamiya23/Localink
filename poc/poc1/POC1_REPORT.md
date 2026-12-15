@@ -1,6 +1,6 @@
 # Localink PoC-1 验收报告
 
-PoC-1 位于独立模块 `localink/poc1`。MyGo 固定为 `v0.11.1`，该版本的 `go.mod` 要求 Go **1.27.3**。应用启动时生成 1,200 条确定性消息及一组真实 TXT、JSON、PNG 样本。样本保存在系统临时目录的 `localink-poc1-samples-*` 中，正常退出时清理。拖入的文件保留原路径。
+PoC-1 位于独立模块 `localink/poc1`，使用 Go **1.27.3** 和 MyGo `v1.0.0-beta.13`。应用启动时生成 1,200 条确定性消息及一组真实 TXT、JSON、PNG 样本。样本保存在系统临时目录的 `localink-poc1-samples-*` 中，正常退出时清理。拖入的文件保留原路径。
 
 ## 构建与启动
 
@@ -16,7 +16,11 @@ go build -o ..\..\build\localink-poc1.exe .
 
 macOS 可在 `poc/poc1` 中执行 `CGO_ENABLED=0 go run .`。
 
-## MyGo v0.11.1 API 核实
+## MyGo v1.0.0-beta.13 迁移
+
+视图使用信号更新列表、草稿、诊断信息和灯箱。列表按消息 ID 标识行，`ListElement.Visible()` 返回左闭右开区间。文件拖动、滚轮和双指缩放分别由 `OnPointer`、`OnScroll` 和 `OnPinch` 处理。下方的 API 表和真机验证结果保留原始版本记录，当前版本的原生交互需按清单重新验收。
+
+## MyGo v0.11.1 API 核实（历史记录）
 
 | PoC 门禁 | 核实结果 | 实现与限制 |
 | --- | --- | --- |
@@ -33,7 +37,7 @@ macOS 可在 `poc/poc1` 中执行 `CGO_ENABLED=0 go run .`。
 
 项目规格中的主操作前景与背景，浅色和深色的 WCAG 对比分别约为 16.39:1 和 16.25:1。浅色 OTP 的 Blue 11 / Blue 3 对比约为 4.25:1，胶囊使用 19 DIP 粗体。浅色状态徽标和两套占位符的普通小字对比仍需在界面验收中检查。 [Radix 浅色值](https://raw.githubusercontent.com/radix-ui/colors/main/src/light.ts) · [Radix 深色值](https://raw.githubusercontent.com/radix-ui/colors/main/src/dark.ts)
 
-## 本轮验证结果
+## MyGo v0.11.1 验证结果（历史记录）
 
 - Windows amd64，Go 1.27.3，`CGO_ENABLED=0`。8 项测试和 `go vet ./...` 通过，Windows 可执行文件构建成功。
 - Windows 原生冒烟验证打开了 960 × 700 窗口并创建托盘，关闭保留且隐藏了窗口，直接运行恢复回调后窗口可见，退出销毁了窗口。自动回调后的即时焦点检查返回 `false`，需要通过托盘实际点击验收前台焦点。

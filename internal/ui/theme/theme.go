@@ -1,7 +1,10 @@
 // Package theme maps the Localink Radix palette to native MyGo controls.
 package theme
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 const (
 	System       = "system"
@@ -15,46 +18,46 @@ const (
 )
 
 type Palette struct {
-	BGApp, BGSidebar, BGSurface, BGHover, BGActive               ui.Color
-	BorderSubtle, BorderStrong                                   ui.Color
-	Divider, ControlBorder, Paper, Shadow                        ui.Color
-	TextPrimary, TextSecondary, TextMuted                        ui.Color
-	Accent, AccentHover, AccentFG, AccentSoft                    ui.Color
-	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus ui.Color
-	GreenSolid, GreenBG, GreenText                               ui.Color
-	AmberBG, AmberText, AmberSolid, RedBG, RedText               ui.Color
-	DockBG, Scrim                                                ui.Color
+	BGApp, BGSidebar, BGSurface, BGHover, BGActive               s.Color
+	BorderSubtle, BorderStrong                                   s.Color
+	Divider, ControlBorder, Paper, Shadow                        s.Color
+	TextPrimary, TextSecondary, TextMuted                        s.Color
+	Accent, AccentHover, AccentFG, AccentSoft                    s.Color
+	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus s.Color
+	GreenSolid, GreenBG, GreenText                               s.Color
+	AmberBG, AmberText, AmberSolid, RedBG, RedText               s.Color
+	DockBG, Scrim                                                s.Color
 	widgets                                                      *ui.Theme
 }
 
 var light = (Palette{
-	BGApp: ui.Hex("#fcfcfd"), BGSidebar: ui.Hex("#f9f9fb"), BGSurface: ui.Hex("#ffffff"),
-	BGHover: ui.Hex("#f0f0f3"), BGActive: ui.Hex("#e8e8ec"),
-	BorderSubtle: ui.Hex("#d9d9e0"), BorderStrong: ui.Hex("#cdced6"),
-	Divider: ui.Hex("#e8e8ec"), ControlBorder: ui.Hex("#b9bbc6"),
-	Paper: ui.Hex("#ffffff"), Shadow: ui.Hex("#00000033"),
-	TextPrimary: ui.Hex("#1c2024"), TextSecondary: ui.Hex("#60646c"), TextMuted: ui.Hex("#8b8d98"),
-	Accent: ui.Hex("#1c2024"), AccentHover: ui.Hex("#2b3036"), AccentFG: ui.Hex("#ffffff"), AccentSoft: ui.Hex("#f0f0f3"),
-	BlueBG: ui.Hex("#e6f4fe"), BlueHover: ui.Hex("#d5efff"), BluePressed: ui.Hex("#c2e5ff"),
-	BlueText: ui.Hex("#0d74ce"), BlueInk: ui.Hex("#113264"), BlueFocus: ui.Hex("#5eb1ef"),
-	GreenSolid: ui.Hex("#30a46c"), GreenBG: ui.Hex("#e6f6eb"), GreenText: ui.Hex("#218358"),
-	AmberBG: ui.Hex("#fff7c2"), AmberText: ui.Hex("#ab6400"), AmberSolid: ui.Hex("#ffc53d"), RedBG: ui.Hex("#feebec"), RedText: ui.Hex("#ce2c31"),
-	DockBG: ui.Hex("#fcfcfde6"), Scrim: ui.Hex("#b9bbc680"),
+	BGApp: s.Hex("#fcfcfd"), BGSidebar: s.Hex("#f9f9fb"), BGSurface: s.Hex("#ffffff"),
+	BGHover: s.Hex("#f0f0f3"), BGActive: s.Hex("#e8e8ec"),
+	BorderSubtle: s.Hex("#d9d9e0"), BorderStrong: s.Hex("#cdced6"),
+	Divider: s.Hex("#e8e8ec"), ControlBorder: s.Hex("#b9bbc6"),
+	Paper: s.Hex("#ffffff"), Shadow: s.Hex("#00000033"),
+	TextPrimary: s.Hex("#1c2024"), TextSecondary: s.Hex("#60646c"), TextMuted: s.Hex("#8b8d98"),
+	Accent: s.Hex("#1c2024"), AccentHover: s.Hex("#2b3036"), AccentFG: s.Hex("#ffffff"), AccentSoft: s.Hex("#f0f0f3"),
+	BlueBG: s.Hex("#e6f4fe"), BlueHover: s.Hex("#d5efff"), BluePressed: s.Hex("#c2e5ff"),
+	BlueText: s.Hex("#0d74ce"), BlueInk: s.Hex("#113264"), BlueFocus: s.Hex("#5eb1ef"),
+	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#e6f6eb"), GreenText: s.Hex("#218358"),
+	AmberBG: s.Hex("#fff7c2"), AmberText: s.Hex("#ab6400"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#feebec"), RedText: s.Hex("#ce2c31"),
+	DockBG: s.Hex("#fcfcfde6"), Scrim: s.Hex("#b9bbc680"),
 }).withWidgets(ui.LightTheme())
 
 var dark = (Palette{
-	BGApp: ui.Hex("#111113"), BGSidebar: ui.Hex("#18191b"), BGSurface: ui.Hex("#18191b"),
-	BGHover: ui.Hex("#212225"), BGActive: ui.Hex("#272a2d"),
-	BorderSubtle: ui.Hex("#363a3f"), BorderStrong: ui.Hex("#43484e"),
-	Divider: ui.Hex("#272a2d"), ControlBorder: ui.Hex("#5a6169"),
-	Paper: ui.Hex("#ffffff"), Shadow: ui.Hex("#0000004d"),
-	TextPrimary: ui.Hex("#edeef0"), TextSecondary: ui.Hex("#b0b4ba"), TextMuted: ui.Hex("#696e77"),
-	Accent: ui.Hex("#edeef0"), AccentHover: ui.Hex("#ffffff"), AccentFG: ui.Hex("#111113"), AccentSoft: ui.Hex("#212225"),
-	BlueBG: ui.Hex("#0d2847"), BlueHover: ui.Hex("#003362"), BluePressed: ui.Hex("#004074"),
-	BlueText: ui.Hex("#70b8ff"), BlueInk: ui.Hex("#c2e6ff"), BlueFocus: ui.Hex("#2870bd"),
-	GreenSolid: ui.Hex("#30a46c"), GreenBG: ui.Hex("#132d21"), GreenText: ui.Hex("#3dd68c"),
-	AmberBG: ui.Hex("#302008"), AmberText: ui.Hex("#ffca16"), AmberSolid: ui.Hex("#ffc53d"), RedBG: ui.Hex("#3b1219"), RedText: ui.Hex("#ff9592"),
-	DockBG: ui.Hex("#18191be6"), Scrim: ui.Hex("#11111399"),
+	BGApp: s.Hex("#111113"), BGSidebar: s.Hex("#18191b"), BGSurface: s.Hex("#18191b"),
+	BGHover: s.Hex("#212225"), BGActive: s.Hex("#272a2d"),
+	BorderSubtle: s.Hex("#363a3f"), BorderStrong: s.Hex("#43484e"),
+	Divider: s.Hex("#272a2d"), ControlBorder: s.Hex("#5a6169"),
+	Paper: s.Hex("#ffffff"), Shadow: s.Hex("#0000004d"),
+	TextPrimary: s.Hex("#edeef0"), TextSecondary: s.Hex("#b0b4ba"), TextMuted: s.Hex("#696e77"),
+	Accent: s.Hex("#edeef0"), AccentHover: s.Hex("#ffffff"), AccentFG: s.Hex("#111113"), AccentSoft: s.Hex("#212225"),
+	BlueBG: s.Hex("#0d2847"), BlueHover: s.Hex("#003362"), BluePressed: s.Hex("#004074"),
+	BlueText: s.Hex("#70b8ff"), BlueInk: s.Hex("#c2e6ff"), BlueFocus: s.Hex("#2870bd"),
+	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#132d21"), GreenText: s.Hex("#3dd68c"),
+	AmberBG: s.Hex("#302008"), AmberText: s.Hex("#ffca16"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#3b1219"), RedText: s.Hex("#ff9592"),
+	DockBG: s.Hex("#18191be6"), Scrim: s.Hex("#11111399"),
 }).withWidgets(ui.DarkTheme())
 
 func Resolve(mode string, systemDark bool) Palette {
@@ -81,4 +84,6 @@ func (p Palette) withWidgets(t *ui.Theme) Palette {
 	return p
 }
 
-func Technical(e ui.Element) ui.Element { return e.Font(Mono).FontFeatures("tnum") }
+func Technical(e ui.Element) ui.Element {
+	return e.Style(s.Font(Mono), s.FontFeatures("tnum"))
+}

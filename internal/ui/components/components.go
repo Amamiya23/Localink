@@ -5,88 +5,82 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/ui/theme"
 )
 
-func DevicePill(c *ui.Context, p theme.Palette, name, kind string, online bool) ui.Element {
-	return ui.Row(c).Height(28).MinWidth(0).Gap(6).Padding(0, 10).Radius(14).
-		Background(p.BGSurface).Border(1, p.Divider).AlignItems(ui.Center).Children(func() {
+func DevicePill(p theme.Palette, name, kind string, online bool) ui.Element {
+	return ui.Row().Style(s.Height(28), s.MinWidth(0), s.Gap(6), s.Padding(0, 10), s.Radius(14), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.Divider), s.Align(s.Center)).Children(func() {
 		if online {
-			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(p.GreenSolid).Label("在线")
+			ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(p.GreenSolid)).Label("在线")
 		}
-		Icon(c, DeviceIcon(kind), 13, p.TextSecondary)
-		ui.Text(c, name).MinWidth(0).SingleLine().Ellipsis("…").FontSize(theme.MetadataSize).FontWeight(500).TextColor(p.TextPrimary)
+		Icon(DeviceIcon(kind), 13, p.TextSecondary)
+		ui.Text(name).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.FontWeight(500), s.TextColor(p.TextPrimary))
 	})
 }
 
-func Button(c *ui.Context, p theme.Palette, text string, primary, quiet bool, action func()) ui.Element {
+func Button(p theme.Palette, text string, primary, quiet bool, action func()) ui.Element {
 	bg, fg, hover, pressed := p.BGHover, p.TextPrimary, p.BGActive, p.BorderSubtle
 	if primary {
 		bg, fg, hover, pressed = p.Accent, p.AccentFG, p.AccentHover, p.Accent
 	}
-	return button(c, p, text, bg, fg, hover, pressed, 8, quiet, action)
+	return button(p, text, bg, fg, hover, pressed, 8, quiet, action)
 }
 
-func TintedButton(c *ui.Context, p theme.Palette, text string, bg, fg ui.Color, quiet bool, action func()) ui.Element {
-	return button(c, p, text, bg, fg, p.BGHover, p.BGActive, 8, quiet, action)
+func TintedButton(p theme.Palette, text string, bg, fg s.Color, quiet bool, action func()) ui.Element {
+	return button(p, text, bg, fg, p.BGHover, p.BGActive, 8, quiet, action)
 }
 
-func OutlinedButton(c *ui.Context, p theme.Palette, text string, action func()) ui.Element {
-	return outlined(button(c, p, text, p.BGSidebar, p.TextPrimary, p.BGHover, p.BGActive, 8, false, action), p, false)
+func OutlinedButton(p theme.Palette, text string, action func()) ui.Element {
+	return outlined(button(p, text, p.BGSidebar, p.TextPrimary, p.BGHover, p.BGActive, 8, false, action), p, false)
 }
 
-func FilterChip(c *ui.Context, p theme.Palette, text string, selected, quiet bool, action func()) ui.Element {
+func FilterChip(p theme.Palette, text string, selected, quiet bool, action func()) ui.Element {
 	bg, fg, hover, pressed := p.BGHover, p.TextSecondary, p.BGActive, p.BorderSubtle
 	weight := 500
 	if selected {
 		bg, fg, hover, pressed = p.Accent, p.AccentFG, p.AccentHover, p.Accent
 		weight = 600
 	}
-	return buttonBase(c, p, text, bg, hover, pressed, 15, quiet, action).
-		Height(29).Padding(0, 12).Selected(selected).Children(func() {
-		ui.Text(c, text).SingleLine().FontSize(13).FontWeight(weight).TextColor(fg)
+	return buttonBase(p, text, bg, hover, pressed, 15, quiet, action).
+		Style(s.Height(29), s.Padding(0, 12)).Selected(selected).Children(func() {
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(s.Weight(weight)), s.TextColor(fg))
 	})
 }
 
-func button(c *ui.Context, p theme.Palette, text string, bg, fg, hover, pressed ui.Color, radius float32, quiet bool, action func()) ui.Element {
-	return buttonBase(c, p, text, bg, hover, pressed, radius, quiet, action).Children(func() {
-		ui.Text(c, text).SingleLine().FontSize(theme.ControlSize).FontWeight(500).TextColor(fg)
+func button(p theme.Palette, text string, bg, fg, hover, pressed s.Color, radius float32, quiet bool, action func()) ui.Element {
+	return buttonBase(p, text, bg, hover, pressed, radius, quiet, action).Children(func() {
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(theme.ControlSize), s.FontWeight(500), s.TextColor(fg))
 	})
 }
 
-func buttonBase(c *ui.Context, p theme.Palette, text string, bg, hover, pressed ui.Color, radius float32, quiet bool, action func()) ui.Element {
-	b := ui.ButtonBase(c).Height(33).Padding(0, 12).Radius(radius).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).Label(text).FocusRingColor(p.BlueFocus)
+func buttonBase(p theme.Palette, text string, bg, hover, pressed s.Color, radius float32, quiet bool, action func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(33), s.Padding(0, 12), s.Radius(radius), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Label(text).FocusRingColor(p.BlueFocus)
 	if action != nil {
 		b.OnClick(action)
 	}
 	return ControlFeedback(b, bg, hover, pressed, quiet, .97)
 }
 
-func ToolButton(c *ui.Context, p theme.Palette, icon *ui.SVG, label string, action func()) ui.Element {
-	return buttonBase(c, p, label, ui.Transparent, p.BGHover, p.BGActive, 7, false, action).
-		Gap(5).Padding(0, 8).Children(func() {
-		Icon(c, icon, 14, p.TextSecondary)
-		ui.Text(c, label).SingleLine().FontSize(theme.ControlSize).TextColor(p.TextSecondary)
+func ToolButton(p theme.Palette, icon *ui.SVG, label string, action func()) ui.Element {
+	return buttonBase(p, label, s.Transparent, p.BGHover, p.BGActive, 7, false, action).
+		Style(s.Gap(5), s.Padding(0, 8)).Children(func() {
+		Icon(icon, 14, p.TextSecondary)
+		ui.Text(label).Style(s.SingleLine(true), s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
 	})
 }
 
-func OTPCapsule(c *ui.Context, p theme.Palette, code string, quiet bool, copyText func(string)) {
-	b := ui.ButtonBase(c).Height(30).Padding(0, 12).Radius(15).
-		FocusRingColor(p.BlueFocus).AlignItems(ui.Center).Gap(6).
+func OTPCapsule(p theme.Palette, code string, quiet bool, copyText func(string)) {
+	b := ui.ButtonBase().Style(s.Height(30), s.Padding(0, 12), s.Radius(15), s.Align(s.Center), s.Gap(6)).FocusRingColor(p.BlueFocus).
 		Label("复制验证码 " + code).OnClick(func() { copyText(code) })
 	ControlFeedback(b, p.BlueBG, p.BlueHover, p.BluePressed, quiet, .96)
-	border := ui.Transparent
-	if b.Pressed() || (!quiet && b.Hovered()) {
-		border = p.BlueFocus
-	}
-	b.Border(1, b.AnimateColor("border", border, controlColorMotion))
+	b.Style(controlBorder(s.Transparent, p.BlueFocus, quiet))
 	b.Children(func() {
-		Icon(c, Key, 13, p.BlueInk)
-		ui.Text(c, "验证码").FontSize(13).FontWeight(600).TextColor(p.BlueInk)
-		theme.Technical(ui.Text(c, code)).FontSize(14.5).FontWeight(700).TextColor(p.BlueInk)
-		Icon(c, Copy, 12, p.BlueInk)
+		Icon(Key, 13, p.BlueInk)
+		ui.Text("验证码").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.BlueInk))
+		theme.Technical(ui.Text(code)).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.BlueInk))
+		Icon(Copy, 12, p.BlueInk)
 	})
 }
 
@@ -100,7 +94,7 @@ const (
 	Danger
 )
 
-func StateBadge(c *ui.Context, p theme.Palette, state State, label string) {
+func StateBadge(p theme.Palette, state State, label string) {
 	bg, fg := p.BGHover, p.TextSecondary
 	switch state {
 	case Ready:
@@ -112,35 +106,43 @@ func StateBadge(c *ui.Context, p theme.Palette, state State, label string) {
 	case Danger:
 		bg, fg = p.RedBG, p.RedText
 	}
-	ui.Row(c).Height(19).Shrink(0).Padding(0, 8).Radius(6).Background(bg).
-		AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).SingleLine().FontSize(11).FontWeight(600).TextColor(fg)
+	ui.Row().Style(s.Height(19), s.NoShrink(true), s.Padding(0, 8), s.Radius(6), s.Background(bg), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
 	})
 }
 
 type Toast struct {
-	Text  string
-	until time.Time
+	Text     string
+	until    time.Time
+	revision *ui.Signal[int]
 }
 
-func (t *Toast) Show(text string) { *t = Toast{Text: text} }
+func (t *Toast) Show(text string) {
+	t.Text, t.until = text, time.Time{}
+	if t.revision != nil {
+		t.revision.Set(t.revision.Peek() + 1)
+	}
+}
 
-func (t *Toast) Draw(c *ui.Context, p theme.Palette) {
-	if t.Text == "" {
-		return
+func (t *Toast) Draw(p theme.Palette) {
+	c := ui.Current()
+	if t.revision == nil {
+		t.revision = ui.NewSignal(0)
 	}
-	if t.until.IsZero() {
-		t.until = c.Now().Add(1800 * time.Millisecond)
-	}
-	if !c.Now().Before(t.until) {
-		*t = Toast{}
-		return
-	}
-	c.After(t.until.Sub(c.Now()))
-	ui.Overlay(c, func() {
-		ui.Row(c.Key("toast")).Absolute().Left(16).Right(16).Bottom(134).Justify(ui.Center).
-			Transition(toastTransition).Children(func() {
-			ui.Text(c, t.Text).MaxWidth(540).Padding(9, 15).Radius(9).Background(p.Accent).TextColor(p.AccentFG)
+	ui.Dynamic(func() {
+		t.revision.Get()
+		if t.Text == "" {
+			return
+		}
+		if t.until.IsZero() {
+			t.until = c.Now().Add(1800 * time.Millisecond)
+		}
+		ui.OnCleanup(c.After(max(0, t.until.Sub(c.Now())), func() { t.Show("") }))
+		ui.Overlay(func() {
+			ui.Row().Key("toast").Style(s.Position(s.Absolute), s.Left(16), s.Right(16), s.Bottom(134), s.Justify(s.Center)).
+				Style(toastTransition).Children(func() {
+				ui.Text(t.Text).Style(s.MaxWidth(540), s.Padding(9, 15), s.Radius(9), s.Background(p.Accent), s.TextColor(p.AccentFG))
+			})
 		})
 	})
 }
@@ -154,20 +156,18 @@ type Action struct {
 func Actions(items []Action) func(*ui.Menu) {
 	return func(menu *ui.Menu) {
 		for _, action := range items {
-			if menu.Item(action.Label).Disabled(action.Disabled).Chosen() && action.Run != nil {
-				action.Run()
-			}
+			menu.Item(action.Label).Disabled(action.Disabled).OnClick(action.Run)
 		}
 	}
 }
 
-func Select(c *ui.Context, p theme.Palette, text, label string, width float32, quiet bool, items []Action) ui.Element {
-	b := buttonBase(c, p, label, p.BGSidebar, p.BGHover, p.BGActive, 8, quiet, nil)
-	return outlined(b, p, quiet).Width(width).Gap(6).Justify(ui.SpaceBetween).
+func Select(p theme.Palette, text, label string, width float32, quiet bool, items []Action) ui.Element {
+	b := buttonBase(p, label, p.BGSidebar, p.BGHover, p.BGActive, 8, quiet, nil)
+	return outlined(b, p, quiet).Style(s.Width(width), s.Gap(6), s.Justify(s.SpaceBetween)).
 		PopoverMenuButton(Actions(items), MenuButtonMotion(p)).
 		Children(func() {
-			ui.Text(c, text).MinWidth(0).SingleLine().Ellipsis("…").FontSize(theme.ControlSize).TextColor(p.TextPrimary)
-			Icon(c, ChevronDown, 14, p.TextSecondary)
+			ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.TextColor(p.TextPrimary))
+			Icon(ChevronDown, 14, p.TextSecondary)
 		})
 }
 

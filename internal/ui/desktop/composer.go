@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/storage"
@@ -31,57 +32,69 @@ func (a *App) draft(peer string) *draft {
 	return d
 }
 
-func (a *App) composer(c *ui.Context, p theme.Palette) {
+func (a *App) composer(p theme.Palette) {
+	c := ui.Current()
 	peer := a.page
 	d := a.draft(peer)
-	ui.Column(c).Height(128).Shrink(0).Padding(8, contentInset, 14).AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Height(106).Shrink(0).Padding(8, 13, 9).Gap(6).AlignItems(ui.Stretch).
-			Radius(12).Border(1, p.ControlBorder).Background(p.BGSurface).Children(func() {
-			field := ui.TextArea(c, &d.text).Grow(1).MinHeight(0).FillWidth().
-				Label("消息输入").Placeholder("输入消息…").Lang("zh-CN").FontSize(theme.BodySize).LineHeight(1.5).
-				Padding(2, 0).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(p.TextPrimary)
-			field.OnTextKey(func(k ui.TextKey) bool {
-				if k.Key != ui.KeyEnter || k.Mods != 0 {
-					return false
-				}
-				if a.sendDraft(peer, d, k.Text()) {
-					k.SetText("")
-				}
-				return true
-			})
-			services := c.Services()
-			field.OnPaste(func(text string) bool {
-				data := services.ReadClipboardData(transfer.FileList, transfer.PNG)
-				if paths, err := data.Files(); err == nil && len(paths) != 0 {
-					d.paths = append(d.paths, paths...)
+	ui.Column().Style(s.Height(128), s.NoShrink(true), s.Align(s.Stretch), s.Padding(8, contentInset, 14, contentInset)).Children(func() {
+		ui.Column().Style(s.Height(106), s.NoShrink(true), s.Gap(6), s.Align(s.Stretch), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.ControlBorder), s.Background(p.BGSurface), s.Padding(8, 13, 9, 13)).
+			Children(func() {
+				value := ui.NewSignal(d.text)
+				// A failed send restores unsent text to the draft.
+				ui.Watch(a.changed.Get, func(_, _ uint64) { value.Set(d.text) })
+				field := ui.TextArea(value).OnChange(func() { d.text = value.Peek() }).Placeholder("输入消息…")
+				field.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.FontSize(theme.BodySize), s.LineHeight(1.5), s.Padding(2, 0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(p.TextPrimary)).Label("消息输入").Lang("zh-CN")
+
+				field.OnTextKey(func(k ui.TextKey) bool {
+					if k.Key != ui.KeyEnter || k.Mods != 0 {
+						return false
+					}
+					if a.sendDraft(peer, d, k.Text()) {
+						d.text = ""
+						k.SetText("")
+					}
 					return true
-				}
-				if text == "" {
-					if png, err := data.Read(transfer.PNG); err == nil && len(png) != 0 {
-						d.pngs = append(d.pngs, png)
+				})
+				field.OnPaste(func(text string) bool {
+					data := c.Clipboard().Data(transfer.FileList, transfer.PNG)
+					if paths, err := data.Files(); err == nil && len(paths) != 0 {
+						d.paths = append(d.paths, paths...)
+						a.invalidate()
 						return true
 					}
-				}
-				return false
-			})
-			composing := field.Composing()
-			count := len(d.paths) + len(d.pngs)
-			ui.Row(c).Height(33).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				components.ToolButton(c, p, components.Paperclip, "选择文件", func() { a.chooseForDraft(peer, false) })
-				components.ToolButton(c, p, components.Picture, "选择图片", func() { a.chooseForDraft(peer, true) })
-				if count > 0 {
-					components.Button(c, p, fmt.Sprintf("%d 个附件 ×", count), false, false, func() {
-						d.paths, d.pngs = nil, nil
-					}).Label("清除待发送附件")
-				}
-				ui.Spacer(c)
-				components.Button(c, p, "发送", true, false, func() {
-					if a.sendDraft(peer, d, d.text) {
-						d.text = ""
+					if text == "" {
+						if png, err := data.Read(transfer.PNG); err == nil && len(png) != 0 {
+							d.pngs = append(d.pngs, png)
+							a.invalidate()
+							return true
+						}
 					}
-				}).Width(53).Radius(7).Disabled(composing || d.sending || (strings.TrimSpace(d.text) == "" && count == 0))
+					return false
+				})
+				ui.Dynamic(func() {
+					a.changed.Get()
+					count := len(d.paths) + len(d.pngs)
+					ui.Row().Style(s.Height(33), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						components.ToolButton(p, components.Paperclip, "选择文件", func() { a.chooseForDraft(peer, false) })
+						components.ToolButton(p, components.Picture, "选择图片", func() { a.chooseForDraft(peer, true) })
+						if count > 0 {
+							components.Button(p, fmt.Sprintf("%d 个附件 ×", count), false, false, func() {
+								d.paths, d.pngs = nil, nil
+								a.invalidate()
+							}).Label("清除待发送附件")
+						}
+						ui.Spacer()
+						components.Button(p, "发送", true, false, func() {
+							if !field.Composing() && a.sendDraft(peer, d, d.text) {
+								d.text = ""
+								value.Set("")
+							}
+						}).Style(s.Width(53), s.Radius(7)).Disabled(func() bool {
+							return field.Composing() || d.sending || (strings.TrimSpace(value.Get()) == "" && count == 0)
+						})
+					})
+				})
 			})
-		})
 	})
 }
 
@@ -91,6 +104,7 @@ func (a *App) sendDraft(peer string, d *draft, text string) bool {
 	}
 	paths, images := d.paths, d.pngs
 	d.paths, d.pngs, d.sending = nil, nil, true
+	a.invalidate()
 	a.run(func() {
 		var err error
 		var unsentText string
@@ -120,7 +134,7 @@ func (a *App) sendDraft(peer string, d *draft, text string) bool {
 			}
 			a.fail("发送", err)
 			if a.page == peer {
-				a.feed().list.ScrollToEnd()
+				a.feed().follow = true
 				a.refreshFeed("")
 			}
 			a.invalidate()
@@ -214,22 +228,24 @@ func (a *App) drop(paths []string) {
 		a.toast.Show("请先添加设备")
 	case 1:
 		d := a.devices[0]
-		a.modal = func(c *ui.Context) {
+		a.modal = func() {
+			c := ui.Current()
 			p := theme.Resolve(setting[string](a.settings, "ui.theme"), c.Theme().Dark)
-			components.ConfirmModal(c, p, "发送文件", fmt.Sprintf("发送 %d 个文件给 %s？", len(paths), d.DisplayName),
+			components.ConfirmModal(p, "发送文件", fmt.Sprintf("发送 %d 个文件给 %s？", len(paths), d.DisplayName),
 				"确认发送", false, a.closeModal, func() { send(d.DeviceID) })
 		}
 	default:
-		a.modal = func(c *ui.Context) {
+		a.modal = func() {
+			c := ui.Current()
 			p := theme.Resolve(setting[string](a.settings, "ui.theme"), c.Theme().Dark)
-			components.Modal(c, p, "选择接收设备", 430, a.closeModal, func() {
-				ui.Scroll(c).MaxHeight(210).Children(func() {
-					ui.Column(c).FillWidth().AlignItems(ui.Stretch).Gap(5).Children(func() {
+			components.Modal(p, "选择接收设备", 430, a.closeModal, func() {
+				ui.ScrollView().Style(s.MaxHeight(210)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(5)).Children(func() {
 						for _, d := range a.devices {
-							a.navItem(c.Key(d.DeviceID), p, d.DisplayName, false, func() {
+							a.navItem(p, d.DisplayName, false, func() {
 								send(d.DeviceID)
 							}, func() {
-								components.DevicePill(c, p, d.DisplayName, d.DeviceType, d.online)
+								components.DevicePill(p, d.DisplayName, d.DeviceType, d.online)
 							})
 						}
 					})
@@ -240,4 +256,4 @@ func (a *App) drop(paths []string) {
 	a.invalidate()
 }
 
-func (a *App) closeModal() { a.modal = nil }
+func (a *App) closeModal() { a.modal = nil; a.invalidate() }

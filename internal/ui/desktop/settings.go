@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/engine"
 	"localink/internal/platform"
@@ -58,23 +59,23 @@ func (a *App) set(key string, value any) {
 	})
 }
 
-func (a *App) settingsView(c *ui.Context, p theme.Palette) {
-	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Background(p.BGSidebar).
-		TrackScroll(&a.settingsScroll).Label("设置内容").Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 24, 24).Gap(20).AlignItems(ui.Stretch).Children(func() {
-			settingsGroup(c, p, "常规", func() {
+func (a *App) settingsView(p theme.Palette) {
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Background(p.BGSidebar)).
+		TrackScroll(a.settingsScroll).Label("设置内容").Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(20), style.Align(style.Stretch), style.Padding(16, 24, 24, 24)).Children(func() {
+			settingsGroup(p, "常规", func() {
 				key := "device.display_name"
 				const nameLabel = "本机名称"
 				name := setting[string](a.settings, key)
-				settingsRow(c.Key(key), p, nameLabel, name, false, func() {
-					components.OutlinedButton(c, p, "修改", func() {
+				settingsRow(p, nameLabel, name, false, func() {
+					components.OutlinedButton(p, "修改", func() {
 						a.editSetting(nameLabel, name, func(value string) error {
 							a.set(key, strings.TrimSpace(value))
 							return nil
 						})
 					}).Label("修改本机名称")
 				})
-				settingsRow(c, p, "外观", "", false, func() {
+				settingsRow(p, "外观", "", false, func() {
 					modes := []string{theme.System, theme.Light, theme.Dark}
 					labels := []string{"跟随系统", "浅色", "深色"}
 					mode, label := setting[string](a.settings, "ui.theme"), labels[0]
@@ -86,18 +87,18 @@ func (a *App) settingsView(c *ui.Context, p theme.Palette) {
 						}
 						items = append(items, components.Action{Label: name, Run: func() { a.set("ui.theme", value) }})
 					}
-					components.Select(c, p, label, "切换外观", 120, false, items)
+					components.Select(p, label, "切换外观", 120, false, items)
 				})
-				a.toggle(c, p, "desktop.launch_at_login", "开机自启动", "", !a.canLaunchAtLogin, a.launchAtLogin)
-				a.toggle(c, p, "desktop.close_to_tray", "关闭窗口时最小化至托盘", "", false, nil)
+				a.toggle(p, "desktop.launch_at_login", "开机自启动", "", !a.canLaunchAtLogin, a.launchAtLogin)
+				a.toggle(p, "desktop.close_to_tray", "关闭窗口时最小化至托盘", "", false, nil)
 			})
-			settingsGroup(c, p, "传输与存储", func() {
-				a.numericSetting(c, p, "storage.thumb_cache_limit_mb", "缩略图缓存上限",
+			settingsGroup(p, "传输与存储", func() {
+				a.numericSetting(p, "storage.thumb_cache_limit_mb", "缩略图缓存上限",
 					"已用 "+components.Size(a.stats.ThumbnailBytes), "MiB", []int64{100, 200, 500, 1024})
 				receive := setting[string](a.settings, "storage.receive_dir")
-				settingsRow(c, p, "接收文件目录", receive, true, func() {
-					components.OutlinedButton(c, p, "恢复默认", func() { a.set("storage.receive_dir", platform.DefaultReceiveDir()) })
-					components.OutlinedButton(c, p, "更改", func() {
+				settingsRow(p, "接收文件目录", receive, true, func() {
+					components.OutlinedButton(p, "恢复默认", func() { a.set("storage.receive_dir", platform.DefaultReceiveDir()) })
+					components.OutlinedButton(p, "更改", func() {
 						a.choose(mygo.OpenDialogOptions{Title: "接收文件目录", DefaultPath: receive, Directory: true,
 							CreateDirectories: true}, func(paths []string) error {
 							a.main(func() { a.set("storage.receive_dir", paths[0]) })
@@ -105,11 +106,11 @@ func (a *App) settingsView(c *ui.Context, p theme.Palette) {
 						})
 					})
 				})
-				a.numericSetting(c, p, "storage.safety_valve_min_free_gb", "磁盘空间安全阀",
+				a.numericSetting(p, "storage.safety_valve_min_free_gb", "磁盘空间安全阀",
 					"低于剩余空间下限时暂停自动拉取", "GB", []int64{1, 5, 10, 20})
-				a.numericSetting(c, p, "storage.safety_valve_max_file_gb", "单文件上限", "", "GB", []int64{0, 1, 5, 10})
-				settingsRow(c, p, "清除缓存", "", false, func() {
-					components.OutlinedButton(c, p, "清除", func() {
+				a.numericSetting(p, "storage.safety_valve_max_file_gb", "单文件上限", "", "GB", []int64{0, 1, 5, 10})
+				settingsRow(p, "清除缓存", "", false, func() {
+					components.OutlinedButton(p, "清除", func() {
 						a.do("清除缓存", func() error {
 							if err := a.engine.ClearCache(); err != nil {
 								return err
@@ -123,22 +124,22 @@ func (a *App) settingsView(c *ui.Context, p theme.Palette) {
 					}).Label("清除缓存")
 				})
 			})
-			settingsGroup(c, p, "网络与安全", func() {
-				a.toggle(c, p, "network.stealth_mode", "隐身模式", "仅已信任设备可见", false, nil)
+			settingsGroup(p, "网络与安全", func() {
+				a.toggle(p, "network.stealth_mode", "隐身模式", "仅已信任设备可见", false, nil)
 				if setting[bool](a.settings, "network.stealth_mode") {
-					a.toggle(c, p, "network.stealth_allow_trusted_probe", "允许已信任设备局域网重连探测", "", false, nil).
-						Transition(components.RevealTransition)
+					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已信任设备局域网重连探测", "", false, nil).
+						Style(components.RevealTransition)
 				}
-				a.toggle(c, p, "network.prefer_physical_nic", "物理网卡优先", "排除 VPN / TUN 虚拟网卡", false, nil)
+				a.toggle(p, "network.prefer_physical_nic", "物理网卡优先", "排除 VPN / TUN 虚拟网卡", false, nil)
 				port := strconv.Itoa(a.engine.Port())
-				settingsRow(c.Key("local-fingerprint"), p, "本机 SPKI 指纹", a.identity.Fingerprint+" · 端口 "+port, true, func() {
-					components.OutlinedButton(c, p, "复制指纹", func() { a.copyText(a.identity.DeviceID) }).Label("复制本机 SPKI 指纹")
-					components.OutlinedButton(c, p, "复制端口", func() { a.copyText(port) }).Label("复制当前监听端口")
+				settingsRow(p, "本机 SPKI 指纹", a.identity.Fingerprint+" · 端口 "+port, true, func() {
+					components.OutlinedButton(p, "复制指纹", func() { a.copyText(a.identity.DeviceID) }).Label("复制本机 SPKI 指纹")
+					components.OutlinedButton(p, "复制端口", func() { a.copyText(port) }).Label("复制当前监听端口")
 				})
 			})
-			settingsGroup(c, p, "关于", func() {
-				settingsRow(c, p, "当前版本 "+Version, "开源协议 · "+License, false, func() {
-					components.OutlinedButton(c, p, "检查更新", func() {
+			settingsGroup(p, "关于", func() {
+				settingsRow(p, "当前版本 "+Version, "开源协议 · "+License, false, func() {
+					components.OutlinedButton(p, "检查更新", func() {
 						if ReleasesURL == "" {
 							a.toast.Show("尚未配置发布地址")
 							return
@@ -151,20 +152,19 @@ func (a *App) settingsView(c *ui.Context, p theme.Palette) {
 	})
 }
 
-func settingsGroup(c *ui.Context, p theme.Palette, title string, body func()) {
-	ui.Column(c.Key(title)).FillWidth().Gap(8).AlignItems(ui.Stretch).Children(func() {
-		ui.Text(c, title).Padding(0, 2).FontSize(14).FontWeight(600).TextColor(p.TextSecondary)
-		ui.Column(c).Gap(1).Radius(12).Clip().Background(p.Divider).Border(1, p.BorderSubtle).
-			AlignItems(ui.Stretch).Children(body)
+func settingsGroup(p theme.Palette, title string, body func()) {
+	ui.Column().Key(title).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Stretch)).Children(func() {
+		ui.Text(title).Style(style.Padding(0, 2), style.FontSize(14), style.FontWeight(600), style.TextColor(p.TextSecondary))
+		ui.Column().Style(style.Gap(1), style.Radius(12), style.Overflow(style.Clip), style.Background(p.Divider), style.BorderWidth(1), style.BorderColor(p.BorderSubtle), style.Align(style.Stretch)).Children(body)
 	})
 }
 
-func settingsRow(c *ui.Context, p theme.Palette, label, subtitle string, technical bool, body func()) ui.Element {
-	return ui.Row(c).MinHeight(48).Padding(7, 19).Gap(10).AlignItems(ui.Center).Background(p.BGSurface).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, label).MinWidth(0).FontSize(theme.BodySize).FontWeight(500)
+func settingsRow(p theme.Palette, label, subtitle string, technical bool, body func()) ui.Element {
+	return ui.Row().Style(style.MinHeight(48), style.Padding(7, 19), style.Gap(10), style.Align(style.Center), style.Background(p.BGSurface)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+			ui.Text(label).Style(style.MinWidth(0), style.FontSize(theme.BodySize), style.FontWeight(500))
 			if subtitle != "" {
-				hint := ui.Text(c, subtitle).MinWidth(0).SingleLine().Ellipsis("…").FontSize(13).TextColor(p.TextSecondary)
+				hint := ui.Text(subtitle).Style(style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(13), style.TextColor(p.TextSecondary))
 				if technical {
 					theme.Technical(hint).Selectable()
 				}
@@ -175,32 +175,36 @@ func settingsRow(c *ui.Context, p theme.Palette, label, subtitle string, technic
 }
 
 func (a *App) editSetting(label, value string, save func(string) error) {
-	original := value
+	defer a.invalidate()
+	input := ui.NewSignal(value)
 	var validation error
 	commit := func() {
-		if value == original {
+		if input.Peek() == value {
 			return
 		}
-		validation = save(value)
+		validation = save(input.Peek())
 		if validation == nil {
 			a.closeModal()
+		} else {
+			a.invalidate()
 		}
 	}
-	a.modal = func(c *ui.Context) {
+	a.modal = func() {
+		c := ui.Current()
 		p := theme.Resolve(setting[string](a.settings, "ui.theme"), c.Theme().Dark)
-		components.Modal(c, p, label, 400, a.closeModal, func() {
-			ui.TextInput(c, &value).FillWidth().Height(34).FontSize(theme.ControlSize).Label(label).Lang("zh-CN").AutoFocus().OnSubmit(commit)
+		components.Modal(p, label, 400, a.closeModal, func() {
+			ui.TextInput(input).OnSubmit(commit).Style(style.Width(style.Fill), style.Height(34), style.FontSize(theme.ControlSize)).Label(label).Lang("zh-CN").AutoFocus()
 			if validation != nil {
-				ui.Text(c, validation.Error()).FontSize(12).TextColor(p.RedText)
+				ui.Text(validation.Error()).Style(style.FontSize(12), style.TextColor(p.RedText))
 			}
-			ui.Row(c).Justify(ui.End).Children(func() {
-				components.Button(c, p, "保存", true, false, commit).Disabled(value == original)
+			ui.Row().Style(style.Justify(style.End)).Children(func() {
+				components.Button(p, "保存", true, false, commit).Disabled(func() bool { return input.Get() == value })
 			})
 		})
 	}
 }
 
-func (a *App) numericSetting(c *ui.Context, p theme.Palette, key, label, subtitle, unit string, presets []int64) {
+func (a *App) numericSetting(p theme.Palette, key, label, subtitle, unit string, presets []int64) {
 	value := setting[int64](a.settings, key)
 	display := func(n int64) string {
 		if n == 0 && key == "storage.safety_valve_max_file_gb" {
@@ -222,31 +226,31 @@ func (a *App) numericSetting(c *ui.Context, p theme.Palette, key, label, subtitl
 			return nil
 		})
 	}})
-	settingsRow(c.Key(key), p, label, subtitle, key == "storage.thumb_cache_limit_mb", func() {
-		components.Select(c, p, display(value), label+"（"+unit+"）", 120, false, items)
+	settingsRow(p, label, subtitle, key == "storage.thumb_cache_limit_mb", func() {
+		components.Select(p, display(value), label+"（"+unit+"）", 120, false, items)
 	})
 }
 
-func (a *App) toggle(c *ui.Context, p theme.Palette, key, label, subtitle string, disabled bool, save func(bool)) ui.Element {
-	on := setting[bool](a.settings, key)
-	return settingsRow(c.Key(key), p, label, subtitle, false, func() {
-		control := ui.SwitchBase(c, &on).Size(44, 24).Shrink(0).Label("切换" + label).
+func (a *App) toggle(p theme.Palette, key, label, subtitle string, disabled bool, save func(bool)) ui.Element {
+	on := ui.NewSignal(setting[bool](a.settings, key))
+	return settingsRow(p, label, subtitle, false, func() {
+		control := ui.SwitchBase(on).Style(style.Width(44), style.Height(24), style.NoShrink(true)).Label("切换" + label).
 			Disabled(disabled).FocusRingColor(p.BlueFocus)
-		if control.Changed() && !disabled {
+		control.OnChange(func() {
 			if save == nil {
-				a.set(key, on)
+				a.set(key, on.Peek())
 			} else {
-				save(on)
+				save(on.Peek())
 			}
-		}
-		track, target := p.ControlBorder, float32(0)
-		if setting[bool](a.settings, key) {
-			track, target = p.GreenSolid, 1
-		}
-		knob := control.Animate("thumb", target, 145*time.Millisecond)
-		control.Background(control.AnimateColor("track", track, ui.Animation{Duration: 110 * time.Millisecond})).
-			Radius(12).Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(ui.Rect{X: r.X + 2 + knob*(r.W-r.H), Y: r.Y + 2, W: 20, H: 20}, p.Paper, 10)
+		})
+		knob := ui.AnimateTo(func() float32 {
+			if on.Get() {
+				return 20
+			}
+			return 0
+		}, ui.Animation{Duration: 145 * time.Millisecond})
+		control.Style(style.Radius(12), style.Background(p.ControlBorder), style.Checked(style.Background(p.GreenSolid)), ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 110 * time.Millisecond}})).Children(func() {
+			ui.Box().Style(style.Position(style.Absolute), style.Left(func() float32 { return 2 + knob.Get() }), style.Top(2), style.Width(20), style.Height(20), style.Radius(10), style.Background(p.Paper))
 		})
 	})
 }

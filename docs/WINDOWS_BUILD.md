@@ -3,7 +3,7 @@
 在仓库根目录运行以下命令。发布构建使用与 Go 模块一致的 MyGo 版本。
 
 ```powershell
-go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
 & (Join-Path (go env GOPATH) 'bin/mygo.exe') build -platform windows/amd64
 ```
 

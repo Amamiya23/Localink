@@ -20,7 +20,7 @@ import (
 	"localink/native/ios"
 )
 
-func TestMobileConfigMatchesMyGoV0111(t *testing.T) {
+func TestMobileConfigMatchesMyGoV1Beta13(t *testing.T) {
 	moduleInfo, err := exec.Command("go", "list", "-m", "-json", "github.com/egoist/mygo").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestMobileConfigMatchesMyGoV0111(t *testing.T) {
 	if err := json.Unmarshal(moduleInfo, &module); err != nil {
 		t.Fatal(err)
 	}
-	if module.Version != "v0.11.1" || module.Dir == "" {
+	if module.Version != "v1.0.0-beta.13" || module.Dir == "" {
 		t.Fatalf("verify mobile schema for the new MyGo version: %+v", module)
 	}
 	config := filepath.Join(module.Dir, "cmd", "mygo", "config.go")

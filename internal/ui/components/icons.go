@@ -1,6 +1,7 @@
 package components
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/ui/theme"
 )
@@ -41,8 +42,8 @@ var (
 	Scan         = lineIcon(`<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m0-3h16"/>`)
 )
 
-func Icon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color) ui.Element {
-	return ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(color)
+func Icon(icon *ui.SVG, size float32, color s.Color) ui.Element {
+	return ui.Icon(icon).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(color))
 }
 
 func DeviceIcon(kind string) *ui.SVG {
@@ -52,16 +53,16 @@ func DeviceIcon(kind string) *ui.SVG {
 	return Monitor
 }
 
-func IconButton(c *ui.Context, p theme.Palette, icon *ui.SVG, size float32, label string, subtle, quiet bool, action func()) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Shrink(0).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
+func IconButton(p theme.Palette, icon *ui.SVG, size float32, label string, subtle, quiet bool, action func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(7), s.Align(s.Center), s.Justify(s.Center)).
 		Label(label).FocusRingColor(p.BlueFocus)
 	if action != nil {
 		b.OnClick(action)
 	}
-	bg, hover := ui.Transparent, p.BGHover
+	bg, hover := s.Transparent, p.BGHover
 	if subtle {
 		bg, hover = p.BGHover, p.BGActive
 	}
 	return ControlFeedback(b, bg, hover, p.BorderSubtle, quiet, .91).
-		Children(func() { Icon(c, icon, 14, p.TextSecondary) })
+		Children(func() { Icon(icon, 14, p.TextSecondary) })
 }
