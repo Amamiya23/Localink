@@ -28,8 +28,12 @@ func Button(p theme.Palette, text string, primary, quiet bool, action func()) ui
 	return button(p, text, bg, fg, hover, pressed, 8, quiet, action)
 }
 
-func TintedButton(p theme.Palette, text string, bg, fg s.Color, quiet bool, action func()) ui.Element {
-	return button(p, text, bg, fg, p.BGHover, p.BGActive, 8, quiet, action)
+func WarningButton(p theme.Palette, text string, quiet bool, action func()) ui.Element {
+	return button(p, text, p.AmberBG, p.AmberInk, p.AmberHover, p.AmberPressed, 8, quiet, action)
+}
+
+func DangerButton(p theme.Palette, text string, action func()) ui.Element {
+	return button(p, text, p.RedBG, p.RedInk, p.RedHover, p.RedPressed, 8, false, action)
 }
 
 func OutlinedButton(p theme.Palette, text string, action func()) ui.Element {

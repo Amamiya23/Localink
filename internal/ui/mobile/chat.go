@@ -592,7 +592,7 @@ func (a *App) deviceMenu(peer string) {
 			components.Button(p, "重命名", false, false, func() {
 				a.editName("重命名设备", d.DisplayName, func(name string) error { return a.engine.RenameDevice(a.ctx, peer, name) })
 			})
-			components.TintedButton(p, "解除信任", p.RedBG, p.RedText, false, func() {
+			components.DangerButton(p, "解除信任", func() {
 				defer a.updateDialog()
 				a.modal = func() {
 					components.ConfirmModal(a.palette(), "解除信任", "断开连接并停止接收。日后可重新配对。", "解除信任", true, a.closeModal, func() {

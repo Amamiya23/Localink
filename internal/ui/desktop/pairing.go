@@ -375,7 +375,7 @@ func (a *App) pairCodeControls(p theme.Palette, v *pairingView, seconds *ui.Sign
 		}
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			input := ui.NewSignal(v.input)
-			theme.Technical(ui.TextInput(input).OnChange(func() { v.input = input.Peek() }).OnSubmit(a.connect).Placeholder("输入对方 4 位配对码").Label("对方配对码或配对链接")).Style(s.Grow(1), s.MinWidth(0), s.Height(34), s.FontSize(theme.ControlSize), s.Padding(0, 8), s.Radius(7), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle))
+			theme.Technical(ui.TextInput(input).OnChange(func() { v.input = input.Peek() }).OnSubmit(a.connect).Placeholder("输入对方 4 位配对码").Label("对方配对码或配对链接")).Style(s.Grow(1), s.MinWidth(0), s.Height(34), s.FontSize(theme.ControlSize), components.Field(p))
 			label := "配对"
 			if v.operation != nil && v.operation.name == "" {
 				label = "配对中…"
@@ -385,7 +385,7 @@ func (a *App) pairCodeControls(p theme.Palette, v *pairingView, seconds *ui.Sign
 		})
 		if v.manualOpen {
 			addr := ui.NewSignal(v.manualAddr)
-			theme.Technical(ui.TextInput(addr).OnChange(func() { v.manualAddr = addr.Peek() }).OnSubmit(a.connect).Placeholder("对方 IP（如 192.168.1.105）").Label("对方 IP")).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(33), s.FontSize(theme.ControlSize), s.Padding(0, 8), s.Radius(7), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), components.RevealTransition)
+			theme.Technical(ui.TextInput(addr).OnChange(func() { v.manualAddr = addr.Peek() }).OnSubmit(a.connect).Placeholder("对方 IP（如 192.168.1.105）").Label("对方 IP")).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(33), s.FontSize(theme.ControlSize), components.Field(p), components.RevealTransition)
 		}
 		label := "收起配对码输入"
 		if v.manualOpen {

@@ -89,7 +89,9 @@ func (a *App) content(p theme.Palette) {
 				a.timeline(p)
 			case settingsScreen:
 				a.header(p, "设置", "", nil, nil)
-				ui.DynamicOn(func() uint64 { a.revision.Get(); return a.settingsLoaded }, func(uint64) { a.settingsView(p) })
+				components.SettingsPage(func() {
+					ui.DynamicOn(func() uint64 { a.revision.Get(); return a.settingsLoaded }, func(uint64) { a.settingsView(p) })
+				})
 			case chatScreen:
 				a.chat(p)
 			case addScreen:
@@ -186,7 +188,7 @@ func (a *App) searchField(p theme.Palette) {
 		a.invalidate()
 	}
 	ui.Shortcut(0, ui.KeyBack, closeSearch)
-	ui.Row().Key("search").Style(s.Height(44), s.NoShrink(true), s.Padding(0, 7, 0, 12), s.Gap(8), s.Radius(22), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface)).Children(func() {
+	ui.Row().Key("search").Style(s.Height(44), s.NoShrink(true), s.Padding(0, 7, 0, 12), s.Gap(8), s.Radius(22), s.Align(s.Center), components.FieldFrame(p)).Children(func() {
 		components.Icon(components.Search, 16, p.TextSecondary)
 		query := ui.NewSignal(a.query)
 		ui.TextInput(query).OnChange(func() { a.query = query.Peek(); a.search(); a.invalidate() }).

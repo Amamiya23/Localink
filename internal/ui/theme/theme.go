@@ -18,16 +18,17 @@ const (
 )
 
 type Palette struct {
-	BGApp, BGSidebar, BGSurface, BGHover, BGActive               s.Color
-	BorderSubtle, BorderStrong                                   s.Color
-	Divider, ControlBorder, Paper, Shadow                        s.Color
-	TextPrimary, TextSecondary, TextMuted                        s.Color
-	Accent, AccentHover, AccentFG, AccentSoft                    s.Color
-	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus s.Color
-	GreenSolid, GreenBG, GreenText                               s.Color
-	AmberBG, AmberText, AmberSolid, RedBG, RedText               s.Color
-	DockBG, Scrim                                                s.Color
-	widgets                                                      *ui.Theme
+	BGApp, BGSidebar, BGSurface, BGHover, BGActive                   s.Color
+	BorderSubtle, BorderStrong                                       s.Color
+	Divider, ControlBorder, Paper, Shadow                            s.Color
+	TextPrimary, TextSecondary, TextMuted                            s.Color
+	Accent, AccentHover, AccentFG, AccentSoft                        s.Color
+	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus     s.Color
+	GreenSolid, GreenBG, GreenText                                   s.Color
+	AmberBG, AmberText, AmberSolid, RedBG, RedText                   s.Color
+	AmberHover, AmberPressed, AmberInk, RedHover, RedPressed, RedInk s.Color
+	DockBG, Scrim                                                    s.Color
+	widgets                                                          *ui.Theme
 }
 
 var light = (Palette{
@@ -42,6 +43,8 @@ var light = (Palette{
 	BlueText: s.Hex("#0d74ce"), BlueInk: s.Hex("#113264"), BlueFocus: s.Hex("#5eb1ef"),
 	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#e6f6eb"), GreenText: s.Hex("#218358"),
 	AmberBG: s.Hex("#fff7c2"), AmberText: s.Hex("#ab6400"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#feebec"), RedText: s.Hex("#ce2c31"),
+	AmberHover: s.Hex("#ffee9c"), AmberPressed: s.Hex("#fbe577"), AmberInk: s.Hex("#4f3422"),
+	RedHover: s.Hex("#ffdbdc"), RedPressed: s.Hex("#ffcdce"), RedInk: s.Hex("#641723"),
 	DockBG: s.Hex("#fcfcfde6"), Scrim: s.Hex("#fcfcfd70"),
 }).withWidgets(ui.LightTheme())
 
@@ -57,6 +60,8 @@ var dark = (Palette{
 	BlueText: s.Hex("#70b8ff"), BlueInk: s.Hex("#c2e6ff"), BlueFocus: s.Hex("#2870bd"),
 	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#132d21"), GreenText: s.Hex("#3dd68c"),
 	AmberBG: s.Hex("#302008"), AmberText: s.Hex("#ffca16"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#3b1219"), RedText: s.Hex("#ff9592"),
+	AmberHover: s.Hex("#3f2700"), AmberPressed: s.Hex("#4d3000"), AmberInk: s.Hex("#ffe7b3"),
+	RedHover: s.Hex("#500f1c"), RedPressed: s.Hex("#611623"), RedInk: s.Hex("#ffd1d9"),
 	DockBG: s.Hex("#18191be6"), Scrim: s.Hex("#11111370"),
 }).withWidgets(ui.DarkTheme())
 

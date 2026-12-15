@@ -50,23 +50,27 @@ func (a *App) layout(p theme.Palette) {
 				devices uint64
 			}
 			ui.DynamicOn(func() headerState { a.changed.Get(); return headerState{a.page, a.search.open, a.devicesRevision} }, func(headerState) { ui.Dynamic(func() { a.header(p) }) })
-			ui.Dynamic(func() {
-				a.changed.Get()
-				hasFilters := a.page == allPage && len(a.devices) > 0 && strings.TrimSpace(a.search.input) == ""
-				if a.page == settingsPage {
-					a.settingsView(p)
+			ui.DynamicOn(func() bool { a.changed.Get(); return a.page == settingsPage }, func(settings bool) {
+				if settings {
+					components.SettingsPage(func() {
+						ui.Dynamic(func() { a.changed.Get(); a.settingsView(p) })
+					})
 					return
 				}
-				f := a.feed()
-				if hasFilters {
-					ui.Row().Style(style.Height(filterHeight), style.Padding(0, contentInset), style.Align(style.Center), style.Gap(6), style.NoShrink(true)).
-						Draw(func(painter *ui.Painter, r ui.Rect) {
-							painter.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Divider, 0)
-						}).Children(func() {
-						ui.Dynamic(func() { a.filterControls(p, f) })
-					})
-				}
-				a.timeline(p, f)
+				ui.Dynamic(func() {
+					a.changed.Get()
+					hasFilters := a.page == allPage && len(a.devices) > 0 && strings.TrimSpace(a.search.input) == ""
+					f := a.feed()
+					if hasFilters {
+						ui.Row().Style(style.Height(filterHeight), style.Padding(0, contentInset), style.Align(style.Center), style.Gap(6), style.NoShrink(true)).
+							Draw(func(painter *ui.Painter, r ui.Rect) {
+								painter.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Divider, 0)
+							}).Children(func() {
+							ui.Dynamic(func() { a.filterControls(p, f) })
+						})
+					}
+					a.timeline(p, f)
+				})
 			})
 			ui.DynamicOn(func() string { a.changed.Get(); return a.page }, func(page string) {
 				if page != allPage && page != settingsPage {
@@ -256,7 +260,7 @@ func (a *App) searchControl(p theme.Palette) {
 			return
 		}
 		close := func() { a.search.open, a.search.input = false, ""; a.observeSearch(); a.invalidate() }
-		ui.Row().Key("field").Style(style.Width(style.Fill), style.Height(34), style.Gap(2), style.Padding(0, 2, 0, 9), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.Divider), style.Background(p.BGSidebar), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("field").Style(style.Width(style.Fill), style.Height(34), style.Gap(2), style.Padding(0, 2, 0, 9), style.Radius(8), components.FieldFrame(p), style.Align(style.Center)).Children(func() {
 			components.Icon(components.Search, 14, p.TextSecondary)
 			query := ui.NewSignal(a.search.input)
 			ui.TextInput(query).OnChange(func() { a.search.input = query.Peek(); a.observeSearch(); a.invalidate() }).

@@ -403,7 +403,7 @@ func (a *App) modifiedAction(p theme.Palette, quiet bool, item card, att storage
 			})
 		}
 	}
-	return components.TintedButton(p, label, p.AmberBG, p.AmberText, quiet, action)
+	return components.WarningButton(p, label, quiet, action)
 }
 
 func (a *App) attachmentState(p theme.Palette, quiet bool, item card, att storage.Attachment) {

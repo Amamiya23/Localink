@@ -352,11 +352,11 @@ func (a *App) codePair(p theme.Palette) {
 				return
 			}
 			ui.Show(func() bool { a.revision.Get(); return a.showManual }, func() {
-				ui.TextInput(a.manual).Placeholder("对方 IP 或 IP:端口").OnSubmit(a.pairByCode).Style(s.Height(39), s.Width(s.Fill)).Label("对方 IP 和端口")
+				ui.TextInput(a.manual).Placeholder("对方 IP 或 IP:端口").OnSubmit(a.pairByCode).Style(components.Field(p), s.Height(39), s.Width(s.Fill)).Label("对方 IP 和端口")
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.TextInput(a.pairCode).
-					Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(s.Height(40), s.Grow(1), s.MinWidth(0)).
+					Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(components.Field(p), s.Height(40), s.Grow(1), s.MinWidth(0)).
 					Label("对方配对码")
 				components.Button(p, "配对", true, false, a.pairByCode).Style(s.Height(40)).Style(s.Radius(20)).
 					Disabled(func() bool { a.revision.Get(); return a.pairOp != nil || strings.TrimSpace(a.pairCode.Get()) == "" })

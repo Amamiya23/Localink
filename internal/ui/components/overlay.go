@@ -43,6 +43,10 @@ func BindBackdrop(page ui.Element, p theme.Palette, open func() bool, changed fu
 }
 
 func Modal(p theme.Palette, title string, width float32, close func(), body func()) {
+	ModalWithIcon(p, nil, title, width, close, body)
+}
+
+func ModalWithIcon(p theme.Palette, icon *ui.SVG, title string, width float32, close func(), body func()) {
 	c := ui.Current()
 	size := c.Size()
 	ui.Overlay(func() {
@@ -53,6 +57,9 @@ func Modal(p theme.Palette, title string, width float32, close func(), body func
 			ui.Column().Style(s.Width(width), s.MaxWidth(func() float32 { return max(0, size.Get().Width-48) }), s.MaxHeight(func() float32 { return max(0, size.Get().Height-48) }), s.Padding(18), s.Gap(14), s.Align(s.Stretch), s.Radius(16), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Color: p.Shadow})).
 				OnClick(func() {}).Children(func() {
 				ui.Row().Style(s.Height(32), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+					if icon != nil {
+						ui.Box().Style(s.Width(32), s.Height(32), s.Radius(10), s.Background(p.BGHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() { Icon(icon, 18, p.TextPrimary) })
+					}
 					ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 					IconButton(p, Close, 32, "关闭"+title, false, false, close)
 				})
@@ -65,7 +72,7 @@ func Modal(p theme.Palette, title string, width float32, close func(), body func
 }
 
 func ConnectionInfo(p theme.Palette, deviceID string, port int, copyText func(string), close func()) {
-	Modal(p, "本机连接信息", 360, close, func() {
+	ModalWithIcon(p, Info, "本机连接信息", 360, close, func() {
 		field := func(label, display, value string) {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {

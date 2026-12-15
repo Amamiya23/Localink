@@ -38,7 +38,7 @@ func (a *App) deviceDetails(d device) {
 				components.Button(p, "复制指纹", false, false, func() { a.copyText(d.DeviceID) })
 				components.Button(p, "重命名", false, false, func() { a.renameDevice(d) })
 				ui.Spacer()
-				components.TintedButton(p, "解除信任", p.RedBG, p.RedText, false, func() { a.confirmUnpair(d) })
+				components.DangerButton(p, "解除信任", func() { a.confirmUnpair(d) })
 			})
 		})
 	}
@@ -56,7 +56,7 @@ func (a *App) renameDevice(d device) {
 		c := ui.Current()
 		p := theme.Resolve(setting[string](a.settings, "ui.theme"), c.Theme().Dark)
 		components.Modal(p, "重命名设备", 400, a.closeModal, func() {
-			ui.TextInput(name).OnSubmit(save).Style(s.Width(s.Fill), s.Height(34), s.FontSize(theme.ControlSize)).Label("设备名称").Lang("zh-CN")
+			ui.TextInput(name).OnSubmit(save).Style(components.Field(p), s.Width(s.Fill), s.Height(34), s.FontSize(theme.ControlSize)).Label("设备名称").Lang("zh-CN")
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				components.Button(p, "保存", true, false, save).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" })
 			})

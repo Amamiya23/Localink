@@ -42,11 +42,40 @@ func ControlFeedback(e ui.Element, bg, hover, pressed s.Color, quiet bool, press
 	if quiet {
 		hover = bg
 	}
-	return e.Style(controlMotion, s.Background(bg), s.Hover(s.Background(hover)), s.Pressed(s.Background(pressed), s.Scale(pressScale)))
+	return e.Style(controlMotion, s.Background(bg), s.Hover(s.Background(hover)),
+		s.Pressed(s.Background(pressed), s.Scale(pressScale)),
+		s.Disabled(s.Background(bg), s.Scale(1), s.Opacity(.48)))
+}
+
+// FieldFrame also covers composite fields with an embedded search or send action.
+func FieldFrame(p theme.Palette) s.Attr {
+	return s.Of(controlMotion, s.BorderWidth(1), s.BorderColor(p.BorderSubtle),
+		s.Background(p.BGSidebar), s.Hover(s.BorderColor(p.ControlBorder)),
+		s.FocusWithin(s.BorderColor(p.BlueFocus), s.Background(p.BGSurface)))
+}
+
+func Field(p theme.Palette) s.Attr {
+	return s.Of(FieldFrame(p), s.Padding(0, 10), s.Radius(8), s.TextColor(p.TextPrimary),
+		s.Focused(s.BorderColor(p.BlueFocus), s.Background(p.BGSurface)))
+}
+
+var thumbMotion = ui.Animate(&ui.Transition{
+	Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Pose: true,
+})
+
+func Switch(p theme.Palette, key, label string, on *ui.Signal[bool]) ui.Element {
+	return ui.SwitchBase(on).Key(key).Label("切换"+label).FocusRingColor(p.BlueFocus).
+		Style(s.Width(44), s.Height(24), s.NoShrink(true), s.Padding(2), s.Radius(12),
+			controlMotion, s.Background(p.ControlBorder), s.Checked(s.Background(p.GreenSolid)),
+			s.Hover(s.Scale(1.04)), s.Pressed(s.Scale(.95)), s.Disabled(s.Scale(1), s.Opacity(.48))).
+		Children(func() {
+			ui.Box().Style(s.Width(20), s.Height(20), s.Radius(10), s.Background(p.Paper),
+				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}), thumbMotion, s.When(on, s.X(20)))
+		})
 }
 
 func outlined(e ui.Element, p theme.Palette, quiet bool) ui.Element {
-	return e.Style(controlBorder(p.Divider, p.BorderStrong, quiet))
+	return e.Style(controlBorder(p.BorderSubtle, p.ControlBorder, quiet))
 }
 
 func controlBorder(base, active s.Color, quiet bool) s.Attr {

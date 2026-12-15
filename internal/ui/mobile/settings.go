@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -58,18 +57,17 @@ func (a *App) set(key string, val any) {
 
 func (a *App) settingsView(p theme.Palette) {
 	ui.ScrollView().Key("settings-scroll").TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(11), s.Align(s.Stretch)).Children(func() {
-			sectionTitle(p, "常规")
-			settingsSurface(p, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 16, 0), s.Align(s.Stretch)).Children(func() {
+			components.SettingsGroup(p, components.Settings, "常规", func() {
 				name := setting[string](a, "device.display_name")
-				settingRow(p, "本机名称", func() {
+				components.SettingRow(p, "本机名称", "", false, func() {
 					components.Button(p, name, false, false, func() {
 						a.editName("本机名称", name, func(value string) error {
 							return a.engine.SetSetting(a.ctx, "device.display_name", value)
 						})
 					}).Style(s.MaxWidth(155)).Label("编辑本机名称")
 				})
-				settingRow(p, "外观", func() {
+				components.SettingRow(p, "外观", "", false, func() {
 					labels := []string{"跟随系统", "浅色", "深色"}
 					var choices []components.Action
 					selected := labels[0]
@@ -79,35 +77,32 @@ func (a *App) settingsView(p theme.Palette) {
 						}
 						choices = append(choices, components.Action{Label: labels[i], Run: func() { a.set("ui.theme", value) }})
 					}
-					components.Select(p, selected, "外观", 110, false, choices)
+					components.SettingsSelect(p, selected, "外观", 110, choices)
 				})
 			})
-			sectionTitle(p, "传输与存储")
-			settingsSurface(p, func() {
+			components.SettingsGroup(p, components.Folder, "传输与存储", func() {
 				a.toggle(p, "mobile.media_save_to_album", "自动保存到相册")
 				threshold := setting[int64](a, "mobile.lazy_pull_threshold_mb")
-				settingRow(p, "自动下载", func() {
+				components.SettingRow(p, "自动下载", "", false, func() {
 					choices := make([]components.Action, 0, 5)
 					for _, value := range []int64{10, 20, 50, 100, 0} {
 						choices = append(choices, components.Action{Label: thresholdLabel(value), Run: func() {
 							a.set("mobile.lazy_pull_threshold_mb", value)
 						}})
 					}
-					components.Select(p, thresholdLabel(threshold), "更改自动下载", 146, false, choices)
+					components.SettingsSelect(p, thresholdLabel(threshold), "更改自动下载", 146, choices)
 				})
 			})
 			a.storagePanel(p)
-			sectionTitle(p, "隐私与网络")
-			settingsSurface(p, func() {
+			components.SettingsGroup(p, components.Key, "隐私与网络", func() {
 				a.toggle(p, "network.stealth_mode", "隐身模式")
 				if setting[bool](a, "network.stealth_mode") {
 					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已配对设备发现我")
 				}
 				a.toggle(p, "network.prefer_physical_nic", "排除虚拟网卡")
 			})
-			sectionTitle(p, "关于")
-			settingsSurface(p, func() {
-				settingRow(p, "连接信息", func() {
+			components.SettingsGroup(p, components.Info, "关于", func() {
+				components.SettingRow(p, "连接信息", "", false, func() {
 					components.Button(p, "查看", false, false, func() {
 						a.modal = func() {
 							components.ConnectionInfo(a.palette(), a.self, a.port, a.copyText, a.closeModal)
@@ -115,7 +110,7 @@ func (a *App) settingsView(p theme.Palette) {
 						a.updateDialog()
 					}).Label("查看连接信息")
 				})
-				settingRow(p, "Localink "+desktop.Version, func() {
+				components.SettingRow(p, "Localink "+desktop.Version, "", false, func() {
 					if desktop.ReleasesURL != "" {
 						components.Button(p, "检查更新", false, false, func() {
 							a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
@@ -123,7 +118,7 @@ func (a *App) settingsView(p theme.Palette) {
 					}
 				})
 				if desktop.License != "" {
-					settingRow(p, "开源协议", func() {
+					components.SettingRow(p, "开源协议", "", false, func() {
 						ui.Text(desktop.License).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
 					})
 				}
@@ -199,25 +194,10 @@ func surface(p theme.Palette, label string, body func()) {
 	ui.Column().Key(label).Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(18), s.Background(p.BGSurface), s.Align(s.Stretch)).Label(label).Children(body)
 }
 
-func settingsSurface(p theme.Palette, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(1), s.Radius(18), s.Overflow(s.Clip), s.Background(p.Divider), s.Align(s.Stretch)).Children(body)
-}
-
-func settingRow(p theme.Palette, label string, body func()) {
-	ui.Row().Key(label).Style(s.Width(s.Fill), s.MinHeight(47), s.Padding(6, 14), s.Gap(8), s.Background(p.BGSurface), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(14))
-		body()
-	})
-}
-
 func (a *App) toggle(p theme.Palette, key, label string) {
 	on := ui.NewSignal(setting[bool](a, key))
-	settingRow(p, label, func() {
-		motion := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 145 * time.Millisecond}})
-		control := ui.SwitchBase(on).Key(key).Style(s.Width(44), s.Height(24), s.NoShrink(true), s.Padding(2), s.Radius(12), s.Background(p.ControlBorder), s.When(on, s.Background(p.GreenSolid)), motion).Label("切换" + label).FocusRingColor(p.BlueFocus)
-		control.OnChange(func() { a.set(key, on.Peek()) }).Children(func() {
-			ui.Box().Style(s.Width(20), s.Height(20), s.Radius(10), s.Background(p.Paper), s.When(on, s.X(20)), motion)
-		})
+	components.SettingRow(p, label, "", false, func() {
+		components.Switch(p, key, label, on).OnChange(func() { a.set(key, on.Peek()) })
 	})
 }
 
@@ -226,7 +206,7 @@ func (a *App) editName(label, value string, save func(string) error) {
 	name := ui.NewSignal(value)
 	a.modal = func() {
 		p := a.palette()
-		components.Modal(p, label, 360, a.closeModal, func() {
+		components.ModalWithIcon(p, components.Settings, label, 360, a.closeModal, func() {
 			commit := func() {
 				edited := strings.TrimSpace(name.Peek())
 				if edited != "" {
@@ -239,8 +219,8 @@ func (a *App) editName(label, value string, save func(string) error) {
 					})
 				}
 			}
-			ui.TextInput(name).OnSubmit(commit).Style(s.Height(42), s.Width(s.Fill)).Label(label).AutoFocus().Lang("zh-CN")
-			components.Button(p, "保存", true, false, commit).Style(s.AlignSelf(s.End)).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" })
+			ui.TextInput(name).OnSubmit(commit).Style(components.Field(p), s.Height(42), s.Width(s.Fill)).Label(label).AutoFocus().Lang("zh-CN")
+			components.SettingsActions(p, a.closeModal, commit, func() bool { return strings.TrimSpace(name.Get()) == "" })
 		})
 	}
 }
