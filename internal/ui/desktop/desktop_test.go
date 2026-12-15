@@ -19,6 +19,7 @@ import (
 	"localink/internal/core/identity"
 	"localink/internal/core/storage"
 	blob "localink/internal/core/transfer"
+	"localink/internal/ui/theme"
 )
 
 func testEngine(t *testing.T, name string) *engine.Engine {
@@ -101,6 +102,32 @@ func mustVisible(t *testing.T, v *ui.Tester, label string) ui.Rect {
 		t.Fatalf("missing element %q; visible %v", label, v.Texts())
 	}
 	return r
+}
+
+func TestSidebarSelectionColors(t *testing.T) {
+	left, _, peer := testPair(t)
+	for _, mode := range []string{theme.Light, theme.Dark} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t, left)
+			a.navigate(peer, "")
+			p := theme.Resolve(mode, false)
+			v := ui.NewTester(func() {
+				ui.Current().SetTheme(p.Widgets())
+				a.layout(p)
+			}, 960, 700)
+			for _, label := range []string{"对端 B", "全部内容", "设置"} {
+				if label != "对端 B" {
+					click(t, v, label)
+				}
+				v.Advance(200 * time.Millisecond)
+				r := mustVisible(t, v, label)
+				got := v.Image().RGBAAt(int(r.X+r.W-10), int(r.Y+r.H/2))
+				if got.R != p.BGActive.R || got.G != p.BGActive.G || got.B != p.BGActive.B {
+					t.Errorf("%s selected background = %v, want %v", label, got, p.BGActive)
+				}
+			}
+		})
+	}
 }
 
 func TestFeedViewportAndWheelHover(t *testing.T) {

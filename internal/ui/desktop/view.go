@@ -181,10 +181,11 @@ func navLabel(p theme.Palette, icon *ui.SVG, label string, selected bool) {
 }
 
 func (a *App) navItem(p theme.Palette, label string, selected bool, click, body func()) {
-	b := ui.ButtonBase().Style(style.Height(35), style.NoShrink(true), style.Padding(0, 9), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start)).Label(label).Selected(selected).OnClick(click).FocusRingColor(p.BlueFocus)
+	// Checked retains the accessible state without Selected's solid accent fill.
+	b := ui.ButtonBase().Style(style.Height(35), style.NoShrink(true), style.Padding(0, 9), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start)).Label(label).Checked(selected).OnClick(click).FocusRingColor(p.BlueFocus)
 	bg, hover, pressed := style.Transparent, p.BGHover, p.BGActive
 	if selected {
-		bg, hover, pressed = p.AccentSoft, p.BGActive, p.BorderSubtle
+		bg, hover, pressed = p.BGActive, p.BGActive, p.BorderSubtle
 	}
 	components.ControlFeedback(b, bg, hover, pressed, false, .97).Children(body)
 	if a.page != settingsPage {
