@@ -118,11 +118,7 @@ func (a *App) localGalleryPhoto(path string, orientation uint16) *ui.Bitmap {
 	}
 	memtrace.Record("gallery-original-start", 0, 0)
 	defer memtrace.Record("gallery-original-end", 0, 0)
-	img, err := loadPhoto(path)
-	if err != nil {
-		return nil
-	}
-	return ui.NewBitmap(orientPhoto(components.ScalePhoto(img, components.GalleryBitmapEdge), orientation))
+	return displayPhoto(path, components.GalleryBitmapEdge, orientation)
 }
 
 func (a *App) galleryThumbnail(hash string) *ui.Bitmap {
@@ -244,13 +240,10 @@ func (a *App) localPreviewPhoto(path string) *ui.Bitmap {
 		return nil
 	}
 	memtrace.Record("preview-decode-start", 0, 0)
-	img, err := loadPhoto(path)
-	if err != nil {
+	bitmap := displayPhoto(path, components.PreviewBitmapEdge, 0)
+	if bitmap == nil {
 		return nil
 	}
-	bounds := img.Bounds()
-	memtrace.Record("preview-decoded", bounds.Dx(), bounds.Dy())
-	bitmap := components.PhotoBitmap(img, components.PreviewBitmapEdge)
 	width, height := ui.ImageSize(bitmap)
 	memtrace.Record("preview-bitmap", int(width), int(height))
 	return bitmap
@@ -260,20 +253,59 @@ func validPhotoSize(cfg image.Config) bool {
 	return cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= (32<<20)/cfg.Height
 }
 
+func photoHeader(f *os.File) (image.Config, string, error) {
+	cfg, format, err := image.DecodeConfig(f)
+	if err != nil {
+		return cfg, format, err
+	}
+	if !validPhotoSize(cfg) {
+		return cfg, format, errors.New("图片尺寸超出原图预览上限")
+	}
+	_, err = f.Seek(0, io.SeekStart)
+	return cfg, format, err
+}
+
+func displayPhoto(path string, edge int, orientation uint16) *ui.Bitmap {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	cfg, format, err := photoHeader(f)
+	if err != nil {
+		return nil
+	}
+	// MyGo can downsample PNG rows directly, but needs the compressed
+	// file in memory. Keep that buffer smaller than a full RGBA image.
+	if format == "png" && max(cfg.Width, cfg.Height) > edge {
+		if info, err := f.Stat(); err == nil && info.Size() < int64(cfg.Width*cfg.Height*4) {
+			data := make([]byte, info.Size())
+			if _, err := io.ReadFull(f, data); err != nil {
+				return nil
+			}
+			bitmap, err := ui.DecodeBitmapScaled(data, edge)
+			if err != nil {
+				return nil
+			}
+			memtrace.Record("png-scaled", cfg.Width, cfg.Height)
+			return bitmap
+		}
+	}
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil
+	}
+	memtrace.Record("photo-decoded", cfg.Width, cfg.Height)
+	return ui.NewBitmap(orientPhoto(components.ScalePhoto(img, edge), orientation))
+}
+
 func loadPhoto(path string) (image.Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
-	if err != nil {
-		return nil, err
-	}
-	if !validPhotoSize(cfg) {
-		return nil, errors.New("图片尺寸超出原图预览上限")
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	if _, _, err := photoHeader(f); err != nil {
 		return nil, err
 	}
 	img, _, err := image.Decode(f)

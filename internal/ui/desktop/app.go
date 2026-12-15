@@ -74,6 +74,7 @@ type App struct {
 	photoDecode      sync.Mutex
 	toast            components.Toast
 	clipboardWrite   func(transfer.Data) error
+	openPath         func(string) error
 	devicesRevision  uint64
 	settingsRevision uint64
 }
@@ -88,6 +89,7 @@ func New(e *engine.Engine) *App {
 		feeds: make(map[string]*feedState), drafts: make(map[string]*draft),
 		active: make(map[string]blob.ActiveTransfer), failed: make(map[string]bool),
 		clipboardWrite: func(data transfer.Data) error { return mygo.Clipboard.Write(data) },
+		openPath:       mygo.Shell.OpenPath,
 	}
 }
 

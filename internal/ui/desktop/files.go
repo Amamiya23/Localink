@@ -14,7 +14,7 @@ import (
 )
 
 func (a *App) openFile(att storage.Attachment) {
-	a.fail("打开文件", mygo.Shell.OpenPath(att.Local.Locator))
+	a.fail("打开文件", a.openPath(att.Local.Locator))
 }
 
 func (a *App) reveal(att storage.Attachment) {

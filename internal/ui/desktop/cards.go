@@ -331,7 +331,9 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 					func() { a.engine.CancelTransfer(att.AttID) })
 			case ready:
 				components.Button(p, "打开", true, quiet, func() { a.openFile(att) }).Style(s.MinWidth(52), s.Radius(7))
-				components.IconButton(p, components.Folder, 32, "在文件夹中显示", true, quiet, func() { a.reveal(att) })
+				components.IconButton(p, components.Folder, 32, "打开所在文件夹", true, quiet, func() {
+					a.fail("打开所在文件夹", a.openPath(filepath.Dir(att.Local.Locator)))
+				})
 			case modified:
 				a.modifiedAction(p, quiet, item, att).Style(s.Radius(7))
 			case missing:

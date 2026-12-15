@@ -52,7 +52,15 @@ func TestPreviewMemoryTrace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, event := range []string{"preview-decode-start", "preview-decoded", "preview-bitmap"} {
+			// Full-size PNG decoding used to allocate 48 MB before scaling.
+			if w, h := bitmap.Size(); w != 2048 || h != 1536 {
+				t.Fatalf("unexpected preview size %dx%d", w, h)
+			}
+			decodeEvent := "photo-decoded"
+			if format == "png" {
+				decodeEvent = "png-scaled"
+			}
+			for _, event := range []string{"preview-decode-start", decodeEvent, "preview-bitmap"} {
 				if !strings.Contains(string(data), `"event":"`+event+`"`) {
 					t.Errorf("missing trace event %q", event)
 				}

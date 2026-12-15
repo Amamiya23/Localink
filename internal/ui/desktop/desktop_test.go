@@ -431,6 +431,23 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	has(t, v, "在文件夹中显示")
 	has(t, v, "重新关联")
 	v.Key(0, ui.KeyEscape)
+	// The folder button used to request file selection instead of opening the parent.
+	dir := filepath.Join(t.TempDir(), "接收 文件")
+	path := filepath.Join(dir, att.FileName)
+	f.cards[0].files[0].Local.State = storage.Ready
+	f.cards[0].files[0].Local.Locator = path
+	var opened []string
+	a.openPath = func(path string) error {
+		opened = append(opened, path)
+		return nil
+	}
+	a.invalidate()
+	v.Frame()
+	click(t, v, "打开所在文件夹")
+	click(t, v, "打开")
+	if len(opened) != 2 || opened[0] != dir || opened[1] != path {
+		t.Fatalf("opened %q, want parent then file", opened)
+	}
 	var photos []storage.Attachment
 	for _, name := range []string{"1.png", "2.png", "3.png", "4.png", "5.png"} {
 		photos = append(photos, storage.Attachment{AttID: name, FileName: name})
