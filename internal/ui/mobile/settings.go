@@ -54,7 +54,7 @@ func (a *App) set(key string, val any) {
 
 func (a *App) settingsView(p theme.Palette) {
 	ui.ScrollView().Key("settings-scroll").Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 16, 0), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, dockClearance, 0), s.Align(s.Stretch)).Children(func() {
 			settingsGroup(p, "常规", func() {
 				name := func() string { a.revision.Get(); return setting[string](a, "device.display_name") }
 				actionRow(p, "本机名称", "编辑本机名称", name, func() {

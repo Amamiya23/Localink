@@ -89,14 +89,14 @@ func (a *App) closeSheet() {
 func (a *App) drawSheet(p theme.Palette) {
 	c := ui.Current()
 	ui.Overlay(func() {
-		layer := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Align(s.Center)).Modal().Label("发送面板").
+		layer := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Align(s.Center),
+			s.Enter(s.Y(92), s.Scale(.96), s.Opacity(0)), s.Exit(s.Y(72), s.Scale(.98), s.Opacity(0)),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: 160 * time.Millisecond, Pose: true, Opacity: true})).Modal().Label("发送面板").
 			OnClick(a.closeSheet)
 		layer.OverlayShortcut(0, ui.KeyEscape, a.closeSheet).OverlayShortcut(0, ui.KeyBack, a.closeSheet)
 		layer.Children(func() {
 			panel := ui.Column().Style(s.Width(s.Fill), s.MaxWidth(430), s.Gap(11), s.Radius(28), s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: p.Shadow}), s.Align(s.Stretch),
-				s.Padding(6, 16, 16, 16), s.PaddingBottom(func() float32 { return 16 + c.SafeArea().Get().Bottom }),
-				s.Enter(s.Y(28), s.Opacity(.1)), s.Exit(s.Y(28), s.Opacity(.1)),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, ExitDuration: 140 * time.Millisecond})).OnClick(func() {})
+				s.Padding(6, 16, 16, 16), s.PaddingBottom(func() float32 { return 16 + c.SafeArea().Get().Bottom })).OnClick(func() {})
 			panel.Draggable(ui.NewSignal(ui.Point{}), ui.DraggableOptions{
 				Axis: s.Vertical, Bounds: &ui.Rect{H: 330},
 				Snap: func(point ui.Point) ui.Point {
@@ -111,39 +111,52 @@ func (a *App) drawSheet(p theme.Palette) {
 				handle.Children(func() {
 					ui.Box().Style(s.Width(36), s.Height(4), s.Radius(2), s.Background(p.BorderStrong))
 				})
-				title, peer := "选择附件", a.peer
-				if a.quick {
-					title, peer = "快速发送", a.target
+				type content struct {
+					quick   bool
+					target  string
+					shares  int
+					devices uint64
 				}
-				ui.Row().Style(s.Align(s.Center)).Children(func() {
-					ui.Text(title).Style(s.FontSize(20), s.FontWeight(600), s.Grow(1))
-					components.IconButton(p, components.Close, 32, "关闭"+title, true, false, a.closeSheet).Style(s.Radius(16))
-				})
-				if a.quick {
-					a.targets(p)
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
-					if a.quick {
-						sheetAction(p, "粘贴发送", components.Copy, true, peer != "", func() { a.paste(peer, nil) })
-					}
-					sheetAction(p, "相册媒体", components.Picture, false, peer != "", func() { a.choose(peer, true) })
-					sheetAction(p, "选择文件", components.File, false, peer != "", func() { a.choose(peer, false) })
-				})
-				if a.quick {
-					ui.Row().Style(s.Height(62), s.Padding(9, 12), s.Gap(8), s.Radius(16), s.Background(p.BGSidebar), s.Align(s.Center)).Children(func() {
-						send := func() { a.sendText(peer, a.quickText, true) }
-						ui.TextInput(a.quickText).
-							Placeholder("输入文本或链接…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Height(40), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("快捷文本").Lang("zh-CN")
-						components.Button(p, "发送", true, false, send).Style(s.Radius(18)).
-							Disabled(func() bool { return peer == "" || strings.TrimSpace(a.quickText.Get()) == "" })
-					})
-					if len(a.pendingShares) != 0 {
-						components.Button(p, "发送系统分享", true, false, func() { a.sendShare(peer) }).Disabled(peer == "")
-					}
-				}
+				ui.DynamicOn(func() content {
+					a.revision.Get()
+					return content{a.quick, a.target, len(a.pendingShares), a.devicesLoaded}
+				}, func(content) { a.sheetContent(p) })
 			})
 		})
 	})
+}
+
+func (a *App) sheetContent(p theme.Palette) {
+	title, peer := "选择附件", a.peer
+	if a.quick {
+		title, peer = "快速发送", a.target
+	}
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(s.FontSize(20), s.FontWeight(600), s.Grow(1))
+		components.IconButton(p, components.Close, 32, "关闭"+title, true, false, a.closeSheet).Style(s.Radius(16))
+	})
+	if a.quick {
+		a.targets(p)
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+		if a.quick {
+			sheetAction(p, "粘贴发送", components.Copy, true, peer != "", func() { a.paste(peer, nil) })
+		}
+		sheetAction(p, "相册媒体", components.Picture, false, peer != "", func() { a.choose(peer, true) })
+		sheetAction(p, "选择文件", components.File, false, peer != "", func() { a.choose(peer, false) })
+	})
+	if a.quick {
+		ui.Row().Style(s.Height(62), s.Padding(9, 12), s.Gap(8), s.Radius(16), s.Background(p.BGSidebar), s.Align(s.Center)).Children(func() {
+			send := func() { a.sendText(peer, a.quickText, true) }
+			ui.TextInput(a.quickText).
+				Placeholder("输入文本或链接…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Height(40), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("快捷文本").Lang("zh-CN")
+			components.Button(p, "发送", true, false, send).Style(s.Radius(18)).
+				Disabled(func() bool { return peer == "" || strings.TrimSpace(a.quickText.Get()) == "" })
+		})
+		if len(a.pendingShares) != 0 {
+			components.Button(p, "发送系统分享", true, false, func() { a.sendShare(peer) }).Disabled(peer == "")
+		}
+	}
 }
 
 func (a *App) swipeSheet(handle ui.Element) {

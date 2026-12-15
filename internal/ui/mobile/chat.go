@@ -82,10 +82,18 @@ func (a *App) timeline(p theme.Palette) {
 			scroll := a.scroll
 			quiet := ui.NewSignal(false)
 			components.BindScrollQuiet(scroll, quiet)
-			list := ui.List(func() []feedCard { a.revision.Get(); return a.feed }, func(card feedCard) string { return card.MsgID }, func(card feedCard, _ ui.ListRow) {
+			list := ui.List(func() []feedCard { a.revision.Get(); return a.feed }, func(card feedCard) string { return card.MsgID }, func(card feedCard, row ui.ListRow) {
 				ui.Dynamic(func() {
 					a.card(p, card, chat, quiet)
 				})
+				if a.page <= settingsScreen {
+					ui.Show(func() bool { a.revision.Get(); return row.Index() == len(a.feed)-1 }, func() {
+						if a.feedMore {
+							a.loadMore(p, "加载更多")
+						}
+						ui.Box().Style(s.Height(dockClearance))
+					})
+				}
 			})
 			a.list = list
 			list.Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
@@ -96,7 +104,7 @@ func (a *App) timeline(p theme.Palette) {
 					a.scrollTo = -1
 				}
 			})
-			if a.feedMore && !chat {
+			if a.feedMore && !chat && a.page == chatScreen {
 				a.loadMore(p, "加载更多")
 			}
 		})

@@ -63,6 +63,33 @@ func visible(t *testing.T, v *ui.Tester, name string) ui.Rect {
 	return ui.Rect{}
 }
 
+// The dock used to reserve a strip below the viewport instead of floating over rows.
+func TestMobileFloatingDock(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	for _, name := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"} {
+		a.conversations = append(a.conversations, storage.ConversationSummary{
+			Conversation: storage.Conversation{PeerDeviceID: name}, PeerDisplayName: name,
+		})
+	}
+	v := ui.NewTester(a.view, 360, 640)
+	dock := visible(t, v, "底部分体 Dock")
+	row := visible(t, v, "H")
+	if row.Y >= dock.Y+dock.H || row.Y+row.H <= dock.Y {
+		t.Fatalf("row %v did not extend behind dock %v", row, dock)
+	}
+	a.pageScroll.ScrollTo(0, 1000)
+	v.Advance(time.Second)
+	last := visible(t, v, "J")
+	if last.Y+last.H > dock.Y || visible(t, v, "底部分体 Dock") != dock {
+		t.Fatalf("last row %v did not clear dock %v", last, dock)
+	}
+	click(t, v, "全部")
+	if a.page != allScreen {
+		t.Fatal("tap passed through dock to a device")
+	}
+}
+
 func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
 	v := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{Now: time.Now()})

@@ -2,10 +2,12 @@ package mobile
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 	"localink/internal/core/storage"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
@@ -68,12 +70,14 @@ func (a *App) content(p theme.Palette) {
 					components.IconButton(p, components.Plus, 36, "添加设备", true, false, a.openAdd).Style(s.Radius(18))
 				})
 				a.searchField(p)
-				ui.DynamicOn(func() bool { a.revision.Get(); return a.query != "" }, func(searching bool) {
-					if searching {
-						a.timeline(p)
-					} else {
-						ui.DynamicOn(func() uint64 { a.revision.Get(); return a.devicesLoaded }, func(uint64) { a.devices(p) })
-					}
+				tabBody(func() {
+					ui.DynamicOn(func() bool { a.revision.Get(); return a.query != "" }, func(searching bool) {
+						if searching {
+							a.timeline(p)
+						} else {
+							ui.DynamicOn(func() uint64 { a.revision.Get(); return a.devicesLoaded }, func(uint64) { a.devices(p) })
+						}
+					})
 				})
 			case allScreen:
 				a.header(p, "全部内容", "", nil, func() {
@@ -81,7 +85,7 @@ func (a *App) content(p theme.Palette) {
 				})
 				a.searchField(p)
 				ui.Show(func() bool { a.revision.Get(); return a.query == "" }, func() { a.filterBar(p) })
-				a.timeline(p)
+				tabBody(func() { a.timeline(p) })
 			case settingsScreen:
 				a.header(p, "设置", "", nil, nil)
 				components.SettingsPage(func() { a.settingsView(p) })
@@ -92,25 +96,10 @@ func (a *App) content(p theme.Palette) {
 			case qrScreen:
 				ui.Dynamic(func() { a.revision.Get(); a.myQR(p) })
 			}
-			if a.page <= settingsScreen {
-				a.dock(p)
-			}
 		})
+		ui.Show(func() bool { a.revision.Get(); return a.page <= settingsScreen }, func() { a.dock(p) })
 	})
-	type sheet struct {
-		quick, picker bool
-		target        string
-		shares        int
-		devices       uint64
-	}
-	ui.DynamicOn(func() sheet {
-		a.revision.Get()
-		return sheet{a.quick, a.picker, a.target, len(a.pendingShares), a.devicesLoaded}
-	}, func(sheet) {
-		if a.quick || a.picker {
-			a.drawSheet(p)
-		}
-	})
+	ui.Show(func() bool { a.revision.Get(); return a.quick || a.picker }, func() { a.drawSheet(p) })
 	ui.Dynamic(func() {
 		a.dialogRevision.Get()
 		if a.modal != nil {
@@ -132,6 +121,10 @@ func (a *App) content(p theme.Palette) {
 		}
 	})
 	a.toast.Draw(p)
+}
+
+func tabBody(body func()) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 170 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}), s.Enter(s.Y(6), s.Opacity(.55))).Children(body)
 }
 
 func (a *App) header(p theme.Palette, title, subtitle string, back func(), actions func()) {
@@ -196,33 +189,62 @@ func (a *App) searchField(p theme.Palette) {
 	})
 }
 
+const dockHeight = 58
+const dockClearance = dockHeight + 16
+
+var dockGlass = shader.MustCompile(`package main
+func Fragment(dst vec4, pos vec2) vec4 { return backdropSample(pos) }
+`)
+
 func (a *App) dock(p theme.Palette) {
-	ui.Row().Style(s.Height(66), s.NoShrink(true), s.Gap(10), s.Align(s.Center), s.Padding(8, 0, 0, 0)).Label("底部分体 Dock").Children(func() {
-		ui.Row().Style(s.Height(58), s.Grow(1), s.Padding(5), s.Gap(3), s.Align(s.Stretch), s.Radius(29), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.DockBG), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 12, Spread: 0, Color: p.Shadow})).Children(func() {
+	selected := ui.NewMemo(func() screen { a.revision.Get(); return a.page })
+	position := ui.Spring(func() float32 { return float32(selected.Get()) }, ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: .08})
+	shadow := s.Shadow(s.BoxShadow{Y: 3, Blur: 12, Color: p.Shadow})
+	ui.Row().Style(s.Position(s.Absolute), s.Left(16), s.Right(16), s.Bottom(8), s.Height(dockHeight), s.Gap(10), s.Align(s.Center)).Label("底部分体 Dock").Children(func() {
+		ui.Row().Style(s.Height(dockHeight), s.Grow(1), s.Padding(5), s.Align(s.Stretch), s.Radius(29), shadow).Children(func() {
+			glass := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill)).Draw(func(canvas *ui.Painter, r ui.Rect) {
+				canvas.Clip(r, r.H/2, func() {
+					dockGlass.Draw(canvas, r, shader.Options{BackdropBlur: 10})
+					tint := p.DockBG
+					tint.A = 172
+					canvas.Fill(r, tint, r.H/2)
+				})
+				w := (r.W - 10) / 3
+				canvas.Fill(ui.Rect{X: r.X + 5 + w*position.Peek(), Y: r.Y + 5, W: w, H: r.H - 10}, p.AccentSoft, 24)
+			})
+			ui.Effect(func() { position.Get(); glass.Repaint() })
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill), s.Radius(29), s.BorderWidth(1), s.BorderColor(p.BorderSubtle))
 			tabs := []struct {
 				title string
 				icon  *ui.SVG
 			}{{"设备", components.Monitor}, {"全部", components.Inbox}, {"设置", components.Settings}}
 			for index, tab := range tabs {
 				page := screen(index)
-				bg, fg := s.Transparent, p.TextSecondary
-				if page == a.page {
-					bg, fg = p.AccentSoft, p.TextPrimary
+				active := func() bool { return selected.Get() == page }
+				fg := func() s.Color {
+					if active() {
+						return p.TextPrimary
+					}
+					return p.TextSecondary
 				}
-				button := ui.ButtonBase().Key(tab.title).Style(s.Grow(1), s.MinWidth(0), s.Radius(24), s.Align(s.Center), s.Justify(s.Center)).Label(tab.title).
-					FocusRingColor(p.BlueFocus).OnClick(func() { a.navigate(page) })
-				components.ControlFeedback(button, bg, p.BGHover, p.BGActive, false, .97).Children(func() {
+				ui.ButtonBase().Key(tab.title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Radius(24), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Transparent),
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Pose: true}), s.Pressed(s.Scale(.92))).Label(tab.title).
+					FocusRingColor(p.BlueFocus).OnClick(func() {
+					if a.page != page {
+						a.navigate(page)
+					}
+				}).Children(func() {
 					ui.Column().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-						components.Icon(tab.icon, 19, fg)
-						ui.Text(tab.title).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
+						components.Icon(tab.icon, 19, p.TextSecondary).Style(s.TextColor(fg), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, Colors: true, Pose: true}), s.When(active, s.Scale(1.08), s.Y(-1)))
+						ui.Text(tab.title).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg), components.ControlColors)
 					})
 				})
 			}
 		})
-		button := ui.ButtonBase().Style(s.Width(58), s.Height(58), s.NoShrink(true), s.Radius(29), s.Align(s.Center), s.Justify(s.Center), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 12, Spread: 0, Color: p.Shadow})).Label("快速发送").
+		button := ui.ButtonBase().Style(s.Width(dockHeight), s.Height(dockHeight), s.NoShrink(true), s.Radius(29), s.Align(s.Center), s.Justify(s.Center), shadow).Label("快速发送").
 			FocusRingColor(p.BlueFocus).OnClick(a.openQuick)
-		components.ControlFeedback(button, p.Accent, p.AccentHover, p.AccentHover, false, .96).Children(func() {
-			components.Icon(components.Plus, 24, p.AccentFG)
+		components.ControlFeedback(button, p.Accent, p.AccentHover, p.AccentHover, false, .9).Children(func() {
+			components.Icon(components.Plus, 24, p.AccentFG).Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}, Pose: true}), s.When(func() bool { a.revision.Get(); return a.quick }, s.Rotate(45), s.Scale(.85)))
 		})
 	})
 }
@@ -240,6 +262,7 @@ func (a *App) devices(p theme.Palette) {
 				a.conversationRow(p, row)
 			}
 		})
+		ui.Box().Style(s.Height(dockClearance), s.NoShrink(true))
 	})
 }
 
