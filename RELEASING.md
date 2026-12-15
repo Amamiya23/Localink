@@ -25,7 +25,7 @@ keytool -genkeypair -storetype PKCS12 -keystore "$HOME/.localink/android-release
 1. 检查 `git status --short --branch`。确认工作已提交、位于 main 后，执行 `git pull --rebase origin main`。按 `git log <上个正式标签>..HEAD` 核对变化与外部贡献，首版查完整历史。运行 `go test ./internal/...`，已有相同输入的通过记录可复用。
 2. 更新 mygo.json 的 `version`，在 [CHANGELOG.md](CHANGELOG.md) 顶部添加匹配的小节。标题为 `## 0.1.0` 这样的纯版本号，空一行后写 3–5 条 `- ` 开头的中文短句，每条尽量 15–30 字。只写用户能感知的变化，合并零碎修复，单列移除的功能。省略内部组件、协议细节、纯重构和测试。例如写“安卓端阅读更新说明时，下载按钮始终可见”，省去控件名称和布局实现。
 3. 如有外部贡献，在正文后空一行写 `> 感谢 [@user](https://github.com/user) 对本版本的贡献（PR #123）。`。保留 `### 下载指南` 下的 Android APK 链接、桌面下载表格与 Linux 安装提示，更新本节所有链接的标签和文件名。GitHub 显示完整小节。桌面端读取构建时精简的更新清单，Android 读取 GitHub 正式版正文。两端共用纯文本解析，省略引用块和下载指南，保留链接文字与完整列表。3–5 条是写作建议，应用不会截断较长的说明。
-4. **暂停，等待作者审阅或编辑草稿并确认。** 确认后检查 `git diff --check`，仅暂存版本配置和更新日志，再检查 `git status --short`、`git diff --cached`、`git diff --cached --check`。提交标题只写版本号，例如 `0.1.0`。
+4. **暂停，等待作者审阅或编辑草稿并确认。** 确认后检查 `git diff --check`，仅暂存版本配置和更新日志，再检查 `git status --short`、`git diff --cached`、`git diff --cached --check`。按[英文提交规范](docs/COMMITS.md)提交版本，例如 `chore: release 0.1.0`。
 
 ## 发布与验收
 
