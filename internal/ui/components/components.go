@@ -49,13 +49,13 @@ func FilterChip(p theme.Palette, text string, selected, quiet bool, action func(
 	}
 	return buttonBase(p, text, bg, hover, pressed, 15, quiet, action).
 		Style(s.Height(29), s.Padding(0, 12)).Selected(selected).Children(func() {
-		ui.Text(text).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(s.Weight(weight)), s.TextColor(fg))
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(theme.ControlSize), s.FontWeight(s.Weight(weight)), s.TextColor(fg))
 	})
 }
 
 func button(p theme.Palette, text string, bg, fg, hover, pressed s.Color, radius float32, quiet bool, action func()) ui.Element {
 	return buttonBase(p, text, bg, hover, pressed, radius, quiet, action).Children(func() {
-		ui.Text(text).Style(s.SingleLine(true), s.FontSize(theme.ControlSize), s.FontWeight(500), s.TextColor(fg))
+		ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.FontWeight(500), s.TextColor(fg))
 	})
 }
 
@@ -82,8 +82,8 @@ func OTPCapsule(p theme.Palette, code string, quiet bool, copyText func(string))
 	b.Style(controlBorder(s.Transparent, p.BlueFocus, quiet))
 	b.Children(func() {
 		Icon(Key, 13, p.BlueInk)
-		ui.Text("验证码").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.BlueInk))
-		theme.Technical(ui.Text(code)).Style(s.FontSize(14.5), s.FontWeight(700), s.TextColor(p.BlueInk))
+		ui.Text("验证码").Style(s.FontSize(theme.ControlSize), s.FontWeight(600), s.TextColor(p.BlueInk))
+		theme.Technical(ui.Text(code)).Style(s.FontSize(theme.BodySize), s.FontWeight(700), s.TextColor(p.BlueInk))
 		Icon(Copy, 12, p.BlueInk)
 	})
 }
@@ -163,16 +163,6 @@ func Actions(items []Action) func(*ui.Menu) {
 			menu.Item(action.Label).Disabled(action.Disabled).OnClick(action.Run)
 		}
 	}
-}
-
-func Select(p theme.Palette, text, label string, width float32, quiet bool, items []Action) ui.Element {
-	b := buttonBase(p, label, p.BGSidebar, p.BGHover, p.BGActive, 8, quiet, nil)
-	return outlined(b, p, quiet).Style(s.Width(width), s.Gap(6), s.Justify(s.SpaceBetween)).
-		PopoverMenuButton(Actions(items), MenuButtonMotion(p)).
-		Children(func() {
-			ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.TextColor(p.TextPrimary))
-			Icon(ChevronDown, 14, p.TextSecondary)
-		})
 }
 
 func Size(bytes int64) string {

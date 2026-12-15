@@ -37,7 +37,7 @@ func (a *App) composer(p theme.Palette) {
 	peer := a.page
 	d := a.draft(peer)
 	ui.Column().Style(s.Height(128), s.NoShrink(true), s.Align(s.Stretch), s.Padding(8, contentInset, 14, contentInset)).Children(func() {
-		ui.Column().Style(s.Height(106), s.NoShrink(true), s.Gap(6), s.Align(s.Stretch), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.ControlBorder), s.Background(p.BGSurface), s.Padding(8, 13, 9, 13)).
+		ui.Column().Style(s.Height(106), s.NoShrink(true), s.Gap(6), s.Align(s.Stretch), s.Radius(12), components.FieldFrame(p), s.Background(p.BGSurface), s.Padding(8, 13, 9, 13)).
 			Children(func() {
 				value := ui.NewSignal(d.text)
 				// A failed send restores unsent text to the draft.
@@ -242,9 +242,8 @@ func (a *App) drop(paths []string) {
 				ui.ScrollView().Style(s.MaxHeight(210)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(5)).Children(func() {
 						for _, d := range a.devices {
-							a.navItem(p, d.DisplayName, false, func() {
-								send(d.DeviceID)
-							}, func() {
+							b := ui.ButtonBase().Label(d.DisplayName).OnClick(func() { send(d.DeviceID) }).FocusRingColor(p.BlueFocus)
+							components.ControlFeedback(b, s.Transparent, p.BGHover, p.BGActive, false, .98).Style(s.Height(35), s.Radius(8), s.Align(s.Center), s.Padding(0, navInset)).Children(func() {
 								components.DevicePill(p, d.DisplayName, d.DeviceType, d.online)
 							})
 						}

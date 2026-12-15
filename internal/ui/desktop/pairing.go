@@ -281,9 +281,9 @@ func (a *App) pairView(p theme.Palette) {
 						case valid && v.qr != nil:
 							ui.Image(v.qr).Fit(ui.Contain).Style(s.Width(qrSize-2*qrPadding), s.Height(qrSize-2*qrPadding))
 						case v.session.ExpiresAt.IsZero():
-							ui.Text("二维码不可用").Style(s.FontSize(13), s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
+							ui.Text("二维码不可用").Style(s.FontSize(theme.ControlSize), s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
 						default:
-							ui.Text("二维码已过期").Style(s.FontSize(13), s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
+							ui.Text("二维码已过期").Style(s.FontSize(theme.ControlSize), s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
 						}
 					})
 				})
@@ -291,7 +291,7 @@ func (a *App) pairView(p theme.Palette) {
 			})
 		})
 		if v.err != nil {
-			ui.Text(pairingError(v.err)).Key("pair-error").Style(s.FontSize(13), s.TextColor(p.RedText))
+			ui.Text(pairingError(v.err)).Key("pair-error").Style(s.FontSize(theme.ControlSize), s.TextColor(p.RedText))
 		}
 		components.ToolButton(p, components.Info, "找不到设备？", func() {
 			a.modal = func() {
@@ -310,7 +310,7 @@ func (a *App) pairView(p theme.Palette) {
 }
 
 func pairSectionLabel(p theme.Palette, label string) ui.Element {
-	return ui.Text(label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.TextSecondary))
+	return ui.Text(label).Style(s.FontSize(theme.ControlSize), s.FontWeight(600), s.TextColor(p.TextSecondary))
 }
 
 func pairScanStatus(v *pairingView) string {
@@ -333,7 +333,7 @@ func pairScanStatus(v *pairingView) string {
 func (a *App) pairWaitingCard(p theme.Palette, op *pairOperation) {
 	ui.Row().Style(s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(9), s.Background(p.AccentSoft)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text("正在等待 "+op.name+" 确认配对…").Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(600))
+			ui.Text("正在等待 "+op.name+" 确认配对…").Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.FontWeight(600))
 			if op.sas != "" {
 				pairSASLabel(p, op.sas)
 			}
@@ -418,7 +418,7 @@ func pairingError(err error) string {
 
 func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 	count := 0
-	scroll := ui.ScrollView().Style(s.MaxHeight(108), s.MinHeight(36), s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGSidebar), s.BorderWidth(1), s.BorderColor(p.Divider))
+	scroll := ui.ScrollView().Style(s.MaxHeight(108), s.MinHeight(36), s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGSidebar), s.BorderWidth(1), s.BorderColor(p.Divider)).ScrollbarInsets(s.Pad(4, 2, 4, 0))
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			for _, ad := range a.nearby {
@@ -470,7 +470,7 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 					components.ControlFeedback(selectTarget, bg, hover, p.BorderStrong, false, .97).Children(func() {
 						components.Icon(icon, 16, p.TextSecondary)
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-							ui.Text(ad.DisplayName).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(600))
+							ui.Text(ad.DisplayName).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.FontWeight(600))
 							if selected {
 								theme.Technical(ui.Text(target.Addr().String())).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 							}
@@ -481,7 +481,7 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 				})
 			}
 			if count == 0 {
-				ui.Text("暂无附近设备").Style(s.Padding(11, 14), s.FontSize(13), s.TextColor(p.TextSecondary))
+				ui.Text("暂无附近设备").Style(s.Padding(11, 14), s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
 			}
 		})
 	})

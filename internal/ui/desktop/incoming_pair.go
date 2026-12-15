@@ -80,7 +80,7 @@ func (a *App) incomingPairView(p theme.Palette) {
 	}
 	reject := func() { a.respondIncomingPair(v, false) }
 	components.Modal(p, "配对请求", 400, reject, func() {
-		ui.Text(req.DisplayName+"（"+kind+"）请求与本机建立信任连接").Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
+		ui.Text(req.DisplayName+"（"+kind+"）请求与本机建立信任连接").Style(s.FontSize(theme.BodySize), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
 		ui.Row().Style(s.AlignSelf(s.Center), s.Align(s.Center), s.Height(46), s.Padding(0, 14), s.Radius(12), s.Background(p.AccentSoft)).Children(func() { pairSASLabel(p, req.SASCode) })
 		theme.Technical(ui.Textf("%ds", seconds)).Style(s.AlignSelf(s.Center), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {

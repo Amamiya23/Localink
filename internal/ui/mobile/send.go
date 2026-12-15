@@ -32,7 +32,7 @@ func (a *App) composer(p theme.Palette, peer string) {
 		send := func() { a.sendText(peer, draft, false) }
 		input := ui.TextInput(draft)
 		input.
-			Placeholder("发送给 "+a.peerName(peer)+"…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(0), s.FontSize(15), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("消息输入").Lang("zh-CN")
+			Placeholder("发送给 "+a.peerName(peer)+"…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(0), s.FontSize(theme.GroupSize), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("消息输入").Lang("zh-CN")
 
 		ui.DynamicOn(func() bool { return strings.TrimSpace(draft.Get()) != "" }, func(hasText bool) {
 			label, icon, action := "添加附件", components.Paperclip, func() {
@@ -116,7 +116,7 @@ func (a *App) drawSheet(p theme.Palette) {
 					title, peer = "快速发送", a.target
 				}
 				ui.Row().Style(s.Align(s.Center)).Children(func() {
-					ui.Text(title).Style(s.FontSize(21), s.FontWeight(s.Bold), s.Grow(1))
+					ui.Text(title).Style(s.FontSize(20), s.FontWeight(600), s.Grow(1))
 					components.IconButton(p, components.Close, 32, "关闭"+title, true, false, a.closeSheet).Style(s.Radius(16))
 				})
 				if a.quick {
@@ -167,7 +167,7 @@ func (a *App) swipeSheet(handle ui.Element) {
 func (a *App) targets(p theme.Palette) {
 	ui.Text("发送给").Style(s.FontSize(12), s.TextColor(p.TextSecondary))
 	if len(a.conversations) == 0 {
-		ui.Text("还没有已配对设备").Style(s.FontSize(14), s.TextColor(p.TextSecondary))
+		ui.Text("还没有已配对设备").Style(s.FontSize(theme.BodySize), s.TextColor(p.TextSecondary))
 		return
 	}
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(40)).Scrollbars(false).Children(func() {
@@ -182,7 +182,7 @@ func (a *App) targets(p theme.Palette) {
 				button.Style(s.Background(bg)).Children(func() {
 					statusDot(p, a.online[peer])
 					components.Icon(components.DeviceIcon(row.PeerDeviceType), 13, fg)
-					ui.Text(row.PeerDisplayName).Style(s.FontSize(13), s.TextColor(fg))
+					ui.Text(row.PeerDisplayName).Style(s.FontSize(theme.ControlSize), s.TextColor(fg))
 				})
 			}
 		})
@@ -199,7 +199,7 @@ func sheetAction(p theme.Palette, label string, icon *ui.SVG, accent, enabled bo
 	components.ControlFeedback(button, bg, p.BGHover, p.BGActive, false, .97).Children(func() {
 		ui.Column().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			components.Icon(icon, 20, fg)
-			ui.Text(label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg))
+			ui.Text(label).Style(s.FontSize(theme.ControlSize), s.FontWeight(600), s.TextColor(fg))
 		})
 	})
 }

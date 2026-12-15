@@ -88,7 +88,7 @@ func (a *App) timeline(p theme.Palette) {
 				})
 			})
 			a.list = list
-			list.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
+			list.Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
 			ui.Effect(func() {
 				a.revision.Get()
 				if a.scrollTo >= 0 {
@@ -159,7 +159,7 @@ func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[b
 		return
 	}
 	if chat && card.MsgType == storage.MessageText && card.ExtractedOTP == "" && len(card.links) == 0 {
-		textWidth := ui.ShapeText(card.TextContent, s.FontSize(15), 0).Width
+		textWidth := ui.ShapeText(card.TextContent, s.FontSize(theme.GroupSize), 0).Width
 		width = min(width, max(190, textWidth+26))
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0), s.Align(align)).Children(func() {
@@ -232,11 +232,11 @@ func (a *App) messageText(p theme.Palette, card feedCard, quiet *ui.Signal[bool]
 		return
 	}
 	if len(card.links) != 1 || strings.TrimSpace(card.TextContent) != card.links[0] {
-		components.HighlightedText(p, card.TextContent, a.searchMatch).Style(s.FontSize(15)).
+		components.HighlightedText(p, card.TextContent, a.searchMatch).Style(s.FontSize(theme.GroupSize)).
 			Style(s.TextColor(p.TextPrimary)).Style(s.LineHeight(1.45)).Selectable()
 	}
 	for _, url := range card.links {
-		theme.Technical(ui.Link(url, "").Key(url)).Style(s.MinWidth(0)).Style(s.FontSize(13)).Style(s.TextColor(p.BlueText)).
+		theme.Technical(ui.Link(url, "").Key(url)).Style(s.MinWidth(0)).Style(s.FontSize(theme.ControlSize)).Style(s.TextColor(p.BlueText)).
 			OnClick(func() { a.work("打开链接", func() error { return mygo.Shell.OpenExternal(url) }) })
 	}
 	if card.ExtractedOTP != "" {
@@ -261,7 +261,7 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 					components.Icon(icon, 18, fg)
 				})
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					components.HighlightedText(p, att.FileName, a.searchMatch).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(fg))
+					components.HighlightedText(p, att.FileName, a.searchMatch).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold), s.TextColor(fg))
 					theme.Technical(ui.Text(components.Size(att.FileSize))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
 				})
 			})
@@ -578,7 +578,7 @@ func (a *App) deviceMenu(peer string) {
 				a.modal = func() {
 					p := a.palette()
 					components.Modal(p, "设备详情", 360, a.closeModal, func() {
-						ui.Text(d.DisplayName).Style(s.FontSize(18), s.FontWeight(s.Bold))
+						ui.Text(d.DisplayName).Style(s.FontSize(17), s.FontWeight(600), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 						if d.LastKnownIP != "" {
 							theme.Technical(ui.Text(net.JoinHostPort(d.LastKnownIP, strconv.Itoa(d.LastKnownPort)))).Selectable()
 						}

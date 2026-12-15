@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"math"
 	"strconv"
 	"strings"
 
@@ -46,81 +45,91 @@ func (a *App) refreshSettings() {
 func (a *App) set(key string, val any) {
 	if a.engine != nil {
 		a.work("保存设置", func() error {
-			if err := a.engine.SetSetting(a.ctx, key, val); err != nil {
-				return err
-			}
+			err := a.engine.SetSetting(a.ctx, key, val)
 			a.post(a.refreshSettings)
-			return nil
+			return err
 		})
 	}
 }
 
 func (a *App) settingsView(p theme.Palette) {
-	ui.ScrollView().Key("settings-scroll").TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.ScrollView().Key("settings-scroll").Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 16, 0), s.Align(s.Stretch)).Children(func() {
-			components.SettingsGroup(p, components.Settings, "常规", func() {
-				name := setting[string](a, "device.display_name")
-				components.SettingRow(p, "本机名称", "", false, func() {
-					components.Button(p, name, false, false, func() {
-						a.editName("本机名称", name, func(value string) error {
-							return a.engine.SetSetting(a.ctx, "device.display_name", value)
-						})
-					}).Style(s.MaxWidth(155)).Label("编辑本机名称")
-				})
-				components.SettingRow(p, "外观", "", false, func() {
-					labels := []string{"跟随系统", "浅色", "深色"}
-					var choices []components.Action
-					selected := labels[0]
-					for i, value := range []string{theme.System, theme.Light, theme.Dark} {
-						if setting[string](a, "ui.theme") == value {
-							selected = labels[i]
+			settingsGroup(p, "常规", func() {
+				name := func() string { a.revision.Get(); return setting[string](a, "device.display_name") }
+				actionRow(p, "本机名称", "编辑本机名称", name, func() {
+					a.editName("本机名称", name(), func(value string) error {
+						if err := a.engine.SetSetting(a.ctx, "device.display_name", value); err != nil {
+							return err
 						}
-						choices = append(choices, components.Action{Label: labels[i], Run: func() { a.set("ui.theme", value) }})
-					}
-					components.SettingsSelect(p, selected, "外观", 110, choices)
+						a.post(a.refreshSettings)
+						return nil
+					})
 				})
+				divider(p)
+				modes := []string{theme.System, theme.Light, theme.Dark}
+				labels := []string{"跟随系统", "浅色", "深色"}
+				choices := make([]components.Action, 0, len(modes))
+				for i, value := range modes {
+					choices = append(choices, components.Action{Label: labels[i], Run: func() { a.set("ui.theme", value) }})
+				}
+				selected := func() string {
+					a.revision.Get()
+					current := setting[string](a, "ui.theme")
+					for i, value := range modes {
+						if current == value {
+							return labels[i]
+						}
+					}
+					return labels[0]
+				}
+				choiceRow(p, "外观", "外观", selected, choices)
 			})
-			components.SettingsGroup(p, components.Folder, "传输与存储", func() {
+			settingsGroup(p, "传输与存储", func() {
 				a.toggle(p, "mobile.media_save_to_album", "自动保存到相册")
-				threshold := setting[int64](a, "mobile.lazy_pull_threshold_mb")
-				components.SettingRow(p, "自动下载", "", false, func() {
-					choices := make([]components.Action, 0, 5)
-					for _, value := range []int64{10, 20, 50, 100, 0} {
-						choices = append(choices, components.Action{Label: thresholdLabel(value), Run: func() {
-							a.set("mobile.lazy_pull_threshold_mb", value)
-						}})
-					}
-					components.SettingsSelect(p, thresholdLabel(threshold), "更改自动下载", 146, choices)
-				})
+				divider(p)
+				threshold := func() string {
+					a.revision.Get()
+					return thresholdLabel(setting[int64](a, "mobile.lazy_pull_threshold_mb"))
+				}
+				choices := make([]components.Action, 0, 5)
+				for _, value := range []int64{10, 20, 50, 100, 0} {
+					choices = append(choices, components.Action{Label: thresholdLabel(value), Run: func() {
+						a.set("mobile.lazy_pull_threshold_mb", value)
+					}})
+				}
+				choiceRow(p, "自动下载", "更改自动下载", threshold, choices)
 			})
 			a.storagePanel(p)
-			components.SettingsGroup(p, components.Key, "隐私与网络", func() {
+			settingsGroup(p, "隐私与网络", func() {
 				a.toggle(p, "network.stealth_mode", "隐身模式")
-				if setting[bool](a, "network.stealth_mode") {
-					a.toggle(p, "network.stealth_allow_trusted_probe", "允许已配对设备发现我")
-				}
+				ui.Show(func() bool { a.revision.Get(); return setting[bool](a, "network.stealth_mode") }, func() {
+					ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch), components.RevealTransition).Children(func() {
+						divider(p)
+						a.toggle(p, "network.stealth_allow_trusted_probe", "允许已配对设备发现我")
+					})
+				})
+				divider(p)
 				a.toggle(p, "network.prefer_physical_nic", "排除虚拟网卡")
 			})
-			components.SettingsGroup(p, components.Info, "关于", func() {
-				components.SettingRow(p, "连接信息", "", false, func() {
-					components.Button(p, "查看", false, false, func() {
-						a.modal = func() {
-							components.ConnectionInfo(a.palette(), a.self, a.port, a.copyText, a.closeModal)
-						}
-						a.updateDialog()
-					}).Label("查看连接信息")
-				})
-				components.SettingRow(p, "Localink "+desktop.Version, "", false, func() {
-					if desktop.ReleasesURL != "" {
-						components.Button(p, "检查更新", false, false, func() {
-							a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
-						}).Style(s.Radius(16))
+			settingsGroup(p, "关于", func() {
+				actionRow(p, "连接信息", "查看连接信息", func() string { return "查看" }, func() {
+					a.modal = func() {
+						components.ConnectionInfo(a.palette(), a.self, a.port, a.copyText, a.closeModal)
 					}
+					a.updateDialog()
 				})
-				if desktop.License != "" {
-					components.SettingRow(p, "开源协议", "", false, func() {
-						ui.Text(desktop.License).Style(s.FontSize(12), s.TextColor(p.TextSecondary))
+				divider(p)
+				if desktop.ReleasesURL != "" {
+					actionRow(p, "Localink "+desktop.Version, "检查更新", func() string { return "检查更新" }, func() {
+						a.work("检查更新", func() error { return mygo.Shell.OpenExternal(desktop.ReleasesURL) })
 					})
+				} else {
+					actionRow(p, "Localink", "", func() string { return desktop.Version }, nil)
+				}
+				if desktop.License != "" {
+					divider(p)
+					actionRow(p, "开源协议", "", func() string { return desktop.License }, nil)
 				}
 			})
 		})
@@ -135,14 +144,17 @@ func thresholdLabel(value int64) string {
 }
 
 func (a *App) storagePanel(p theme.Palette) {
-	surface(p, "存储空间面板", func() {
-		values := [3]int64{a.stats.DownloadedBytes, a.stats.ThumbnailBytes, a.stats.StagingBytes}
-		total := values[0] + values[1] + values[2]
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-				ui.Text("本地占用 "+components.Size(total)).Style(s.FontSize(16), s.FontWeight(s.Bold))
-			})
-			components.Button(p, "清除缓存", false, false, func() {
+	settingsCard(p).Label("存储空间面板").Children(func() {
+		usage := func() [3]int64 {
+			a.revision.Get()
+			return [3]int64{a.stats.DownloadedBytes, a.stats.ThumbnailBytes, a.stats.StagingBytes}
+		}
+		ui.Row().Style(s.Padding(0, 16), s.MinHeight(56), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(func() string {
+				values := usage()
+				return "本地占用 " + components.Size(values[0]+values[1]+values[2])
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(15), s.FontWeight(500), s.TextColor(p.TextPrimary))
+			ui.ButtonBase().Label("清除缓存").FocusRingColor(p.BlueFocus).Style(s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Pressed(s.Opacity(.65))).OnClick(func() {
 				if a.engine == nil {
 					return
 				}
@@ -157,48 +169,20 @@ func (a *App) storagePanel(p theme.Palette) {
 					}
 					return err
 				})
-			}).Style(s.Radius(16))
+			}).Children(func() { ui.Text("清除缓存").Style(s.FontSize(14), s.TextColor(p.GreenText)) })
 		})
-		colors := [3]s.Color{p.Accent, p.TextMuted, p.AmberSolid}
-		ui.Box().Style(s.Width(s.Fill), s.Height(7), s.Radius(4), s.Overflow(s.Clip), s.Background(p.BGHover)).
-			Label("已下载文件、缩略图、临时暂存占比").Draw(func(painter *ui.Painter, rect ui.Rect) {
-			if total <= 0 {
-				return
-			}
-			var cumulative int64
-			x := rect.X
-			for i, value := range values {
-				cumulative += value
-				next := rect.X + float32(math.Round(float64(rect.W)*float64(cumulative)/float64(total)))
-				if next > x {
-					painter.Fill(ui.Rect{X: x, Y: rect.Y, W: next - x, H: rect.H}, colors[i], 0)
-				}
-				x = next
-			}
+		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Align(s.Stretch)).Children(func() {
+			ui.DynamicOn(usage, func(values [3]int64) { components.StorageBreakdown(p, values) })
 		})
-		for i, title := range []string{"已下载文件", "缩略图", "临时暂存"} {
-			ui.Row().Key(title).Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(colors[i]))
-				ui.Text(title).Style(s.Grow(1), s.FontSize(12), s.TextColor(p.TextSecondary))
-				theme.Technical(ui.Text(components.Size(values[i]))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
-			})
-		}
 	})
 }
 
 func sectionTitle(p theme.Palette, title string) ui.Element {
-	return ui.Text(title).Key(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.TextSecondary))
+	return ui.Text(title).Key(title).Style(s.FontSize(theme.ControlSize), s.FontWeight(600), s.TextColor(p.TextSecondary))
 }
 
 func surface(p theme.Palette, label string, body func()) {
 	ui.Column().Key(label).Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(18), s.Background(p.BGSurface), s.Align(s.Stretch)).Label(label).Children(body)
-}
-
-func (a *App) toggle(p theme.Palette, key, label string) {
-	on := ui.NewSignal(setting[bool](a, key))
-	components.SettingRow(p, label, "", false, func() {
-		components.Switch(p, key, label, on).OnChange(func() { a.set(key, on.Peek()) })
-	})
 }
 
 func (a *App) editName(label, value string, save func(string) error) {

@@ -234,7 +234,7 @@ func (a *App) addDevice(p theme.Palette) {
 			a.navigate(qrScreen)
 		}).Style(s.Radius(17))
 	})
-	ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.ScrollView().Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch)).Children(func() {
 			ui.Dynamic(func() {
 				a.revision.Get()
@@ -247,7 +247,7 @@ func (a *App) addDevice(p theme.Palette) {
 				}
 				if op := a.pairOp; op != nil {
 					surface(p, "等待配对", func() {
-						ui.Text("等待 "+op.name).Style(s.FontSize(14), s.FontWeight(s.Bold))
+						ui.Text("等待 "+op.name).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold))
 						if op.sas != "" {
 							a.sas(p, op.sas)
 						}
@@ -259,7 +259,7 @@ func (a *App) addDevice(p theme.Palette) {
 			ui.Dynamic(func() {
 				a.revision.Get()
 				if a.pairErr != nil {
-					ui.Text(pairError(a.pairErr)).Style(s.FontSize(13), s.TextColor(p.RedText))
+					ui.Text(pairError(a.pairErr)).Style(s.FontSize(theme.ControlSize), s.TextColor(p.RedText))
 				}
 			})
 			components.Button(p, "找不到设备？", false, false, func() {
@@ -321,7 +321,7 @@ func (a *App) nearbyList(p theme.Palette) {
 					a.pairTarget, a.showManual = ad.DeviceID, false
 					a.invalidate()
 				}).Label("选择 " + name + " 为配对码目标").Children(func() {
-					ui.Text(name).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.FontWeight(s.Bold))
+					ui.Text(name).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.FontWeight(s.Bold))
 					if a.pairTarget == ad.DeviceID {
 						ui.Text("已选择").Style(s.FontSize(11), s.TextColor(p.BlueText))
 					}
@@ -334,7 +334,7 @@ func (a *App) nearbyList(p theme.Palette) {
 			})
 		}
 		if count == 0 {
-			ui.Text("暂无附近设备").Style(s.FontSize(13), s.TextColor(p.TextSecondary))
+			ui.Text("暂无附近设备").Style(s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
 		}
 	})
 }
@@ -395,7 +395,7 @@ func (a *App) codeRow(p theme.Palette) {
 	}
 	ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text("本机配对码").Style(s.FontSize(13), s.TextColor(p.TextSecondary))
+			ui.Text("本机配对码").Style(s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
 			theme.Technical(ui.Text(code)).Style(s.FontSize(33), s.FontWeight(s.Bold)).Label("本机 4 位配对码")
 		})
 		theme.Technical(ui.Textf("%ds", seconds)).Style(s.FontSize(12)).Style(s.TextColor(p.TextSecondary))
@@ -445,7 +445,7 @@ func (a *App) incomingPair(p theme.Palette) {
 		kind = "移动端"
 	}
 	components.Modal(p, "收到配对请求", 360, reject, func() {
-		ui.Text(req.DisplayName+"（"+kind+"）").Style(s.FontSize(15), s.FontWeight(s.Bold))
+		ui.Text(req.DisplayName+"（"+kind+"）").Style(s.FontSize(theme.GroupSize), s.FontWeight(s.Bold))
 		a.sas(p, req.SASCode)
 		theme.Technical(ui.Textf("%ds", seconds)).Style(s.FontSize(12)).Style(s.TextColor(p.TextSecondary)).Style(s.AlignSelf(s.Center))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {

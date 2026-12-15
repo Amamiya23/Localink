@@ -25,7 +25,7 @@ func (a *App) view() {
 		widgets := func(dark bool) *ui.Theme {
 			p := theme.Resolve(mode, dark)
 			t := *p.Widgets()
-			t.Background = p.BGSidebar
+			t.Background = p.Canvas()
 			return &t
 		}
 		c.SetThemes(widgets(false), widgets(true))
@@ -80,18 +80,11 @@ func (a *App) content(p theme.Palette) {
 					a.searchButton(p, "搜索全部内容")
 				})
 				a.searchField(p)
-				ui.Dynamic(func() {
-					a.revision.Get()
-					if a.query == "" {
-						a.filterBar(p)
-					}
-				})
+				ui.Show(func() bool { a.revision.Get(); return a.query == "" }, func() { a.filterBar(p) })
 				a.timeline(p)
 			case settingsScreen:
 				a.header(p, "设置", "", nil, nil)
-				components.SettingsPage(func() {
-					ui.DynamicOn(func() uint64 { a.revision.Get(); return a.settingsLoaded }, func(uint64) { a.settingsView(p) })
-				})
+				components.SettingsPage(func() { a.settingsView(p) })
 			case chatScreen:
 				a.chat(p)
 			case addScreen:
@@ -103,11 +96,6 @@ func (a *App) content(p theme.Palette) {
 				a.dock(p)
 			}
 		})
-	})
-	ui.Shortcut(0, ui.KeyBack, func() {
-		if a.page == chatScreen && !a.searchOpen && !a.quick && !a.picker && a.modal == nil && a.pairPending == nil && !a.preview.Active() {
-			a.navigate(a.returnTab)
-		}
 	})
 	type sheet struct {
 		quick, picker bool
@@ -149,18 +137,21 @@ func (a *App) content(p theme.Palette) {
 func (a *App) header(p theme.Palette, title, subtitle string, back func(), actions func()) {
 	ui.Row().Key("header").Style(s.Height(54), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if back != nil {
+			if !a.searchOpen {
+				ui.Shortcut(0, ui.KeyBack, back)
+			}
 			components.IconButton(p, components.Back, 40, "返回", false, false, back).Style(s.Radius(20))
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			size := float32(30)
+			size := float32(28)
 			if back != nil {
-				size = 19
+				size = 18
 			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
 				if a.page == chatScreen && a.online[a.peer] {
 					ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(p.GreenSolid)).Label("在线")
 				}
-				ui.Text(title).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(size), s.FontWeight(s.Bold), s.TextColor(p.TextPrimary))
+				ui.Text(title).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(size), s.FontWeight(600), s.TextColor(p.TextPrimary))
 			})
 			if subtitle != "" {
 				theme.Technical(ui.Text(subtitle)).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(p.TextSecondary))
@@ -243,7 +234,7 @@ func (a *App) devices(p theme.Palette) {
 		})
 		return
 	}
-	ui.ScrollView().TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.ScrollView().Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1), s.Radius(18), s.Overflow(s.Clip), s.Align(s.Stretch), s.Background(p.Divider)).Children(func() {
 			for _, row := range a.conversations {
 				a.conversationRow(p, row)
@@ -263,7 +254,7 @@ func (a *App) conversationRow(p theme.Palette, row storage.ConversationSummary) 
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Stretch)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				statusDot(p, a.online[peer])
-				ui.Text(row.PeerDisplayName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(15), s.FontWeight(s.Bold))
+				ui.Text(row.PeerDisplayName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.GroupSize), s.FontWeight(s.Bold))
 				if m := row.LastMessage; m != nil {
 					theme.Technical(ui.Text(clockLabel(m.CreatedAt))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
 				}
@@ -273,7 +264,7 @@ func (a *App) conversationRow(p theme.Palette, row storage.ConversationSummary) 
 				if m := row.LastMessage; m != nil && preview == "" {
 					preview = m.TextContent
 				}
-				ui.Text(preview).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(13), s.TextColor(p.TextSecondary))
+				ui.Text(preview).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
 				if row.UnreadCount > 0 {
 					ui.Text(fmt.Sprint(row.UnreadCount)).Style(s.MinWidth(20), s.Height(20), s.Padding(0, 5), s.Radius(10), s.Background(p.Accent), s.TextColor(p.AccentFG), s.FontSize(11))
 				}
@@ -295,7 +286,7 @@ func (a *App) empty(p theme.Palette, text string, brand bool, body func()) {
 		if brand && a.symbol != nil {
 			ui.Image(a.symbol).Fit(ui.Contain).Style(s.Width(64), s.Height(64))
 		}
-		ui.Text(text).Style(s.FontSize(14), s.TextColor(p.TextSecondary))
+		ui.Text(text).Style(s.FontSize(theme.BodySize), s.TextColor(p.TextSecondary))
 		if body != nil {
 			body()
 		}
@@ -305,23 +296,40 @@ func (a *App) empty(p theme.Palette, text string, brand bool, body func()) {
 func (a *App) filterBar(p theme.Palette) {
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(48), s.NoShrink(true)).Key("filters").Scrollbars(false).Children(func() {
 		ui.Row().Style(s.Height(44), s.Gap(7), s.Align(s.Center)).Children(func() {
-			for i, name := range []string{"全部", "文本", "链接", "图片", "文件"} {
-				components.FilterChip(p, name, a.filter == i, false, func() {
-					a.filter = i
-					a.scroll.ScrollTo(0, 0)
-					a.invalidate()
-					a.refreshFeed()
-				}).Style(s.Shrink(0))
+			ui.DynamicOn(func() int { a.revision.Get(); return a.filter }, func(filter int) {
+				for i, name := range []string{"全部", "文本", "链接", "图片", "文件"} {
+					components.FilterChip(p, name, filter == i, false, func() {
+						a.filter = i
+						a.scroll.ScrollTo(0, 0)
+						a.invalidate()
+						a.refreshFeed()
+					}).Style(s.Shrink(0))
+				}
+			})
+			label := func() string {
+				a.revision.Get()
+				if a.source != "" {
+					return a.peerName(a.source)
+				}
+				return "来源设备"
 			}
-			choices := []components.Action{{Label: "所有设备", Run: func() { a.filterSource("") }}}
-			for _, row := range a.conversations {
-				choices = append(choices, components.Action{Label: row.PeerDisplayName, Run: func() { a.filterSource(row.PeerDeviceID) }})
-			}
-			label := "来源设备"
-			if a.source != "" {
-				label = a.peerName(a.source)
-			}
-			components.Select(p, label, "来源设备", 100, false, choices).Style(s.Shrink(0))
+			button, arrow := choiceButton(p, "来源设备", func() ([]components.Action, int) {
+				current := 0
+				choices := []components.Action{{Label: "所有设备", Run: func() { a.filterSource("") }}}
+				for _, row := range a.conversations {
+					if a.source == row.PeerDeviceID {
+						current = len(choices)
+					}
+					choices = append(choices, components.Action{Label: row.PeerDisplayName, Run: func() { a.filterSource(row.PeerDeviceID) }})
+				}
+				return choices, current
+			})
+			button.Style(s.NoShrink(true), s.Height(44), s.Align(s.Center)).Group().Children(func() {
+				ui.Row().Style(s.Height(29), s.MaxWidth(148), s.Padding(0, 12), s.Gap(4), s.Radius(15), s.Align(s.Center), components.ControlColors, s.Background(p.BGHover), s.GroupPressed(s.Background(p.BGActive))).Children(func() {
+					choiceValue(p, label, theme.ControlSize)
+					arrow()
+				})
+			})
 		})
 	})
 }

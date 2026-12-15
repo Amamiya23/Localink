@@ -53,6 +53,7 @@ func ModalWithIcon(p theme.Palette, icon *ui.SVG, title string, width float32, c
 		layer := ui.Column().Key(title).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Modal().Label(title).
 			OnClick(close).Style(dialogTransition)
 		layer.OverlayShortcut(0, ui.KeyEscape, close)
+		layer.OverlayShortcut(0, ui.KeyBack, close)
 		layer.Children(func() {
 			ui.Column().Style(s.Width(width), s.MaxWidth(func() float32 { return max(0, size.Get().Width-48) }), s.MaxHeight(func() float32 { return max(0, size.Get().Height-48) }), s.Padding(18), s.Gap(14), s.Align(s.Stretch), s.Radius(16), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), s.Background(p.BGSurface), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Color: p.Shadow})).
 				OnClick(func() {}).Children(func() {
@@ -60,11 +61,11 @@ func ModalWithIcon(p theme.Palette, icon *ui.SVG, title string, width float32, c
 					if icon != nil {
 						ui.Box().Style(s.Width(32), s.Height(32), s.Radius(10), s.Background(p.BGHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() { Icon(icon, 18, p.TextPrimary) })
 					}
-					ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Text(title).Style(s.FontSize(16), s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 					IconButton(p, Close, 32, "关闭"+title, false, false, close)
 				})
-				ui.ScrollView().Style(s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.FontSize(14), s.Gap(14), s.Align(s.Stretch)).Children(body)
+				ui.ScrollView().Style(s.MinHeight(0), s.Width(s.Fill)).ScrollbarInsets(s.Pad(2, 2, 2, 0)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.FontSize(theme.BodySize), s.Gap(14), s.Align(s.Stretch)).Children(body)
 				})
 			})
 		})
@@ -90,11 +91,11 @@ func ConnectionInfo(p theme.Palette, deviceID string, port int, copyText func(st
 
 func ConfirmModal(p theme.Palette, title, text, confirm string, danger bool, close, accept func()) {
 	Modal(p, title, 400, close, func() {
-		ui.Text(text).Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
+		ui.Text(text).Style(s.FontSize(theme.BodySize), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			Button(p, "取消", false, false, close)
 			if danger {
-				button(p, confirm, p.RedBG, p.RedText, p.BGActive, p.BorderSubtle, 8, false, accept)
+				DangerButton(p, confirm, accept)
 			} else {
 				Button(p, confirm, true, false, accept)
 			}
@@ -128,7 +129,7 @@ func diagnosticModal(p theme.Palette, kind Diagnostic, close, retry, manual func
 	}
 	Modal(p, title, 430, close, func() {
 		step := func(text string) {
-			ui.Text(text).Style(s.FontSize(14), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
+			ui.Text(text).Style(s.FontSize(theme.BodySize), s.LineHeight(1.4), s.TextColor(p.TextSecondary))
 		}
 		step("1. 确认两台设备连到同一 Wi-Fi 或局域网。")
 		step("2. 在另一台设备上打开 Localink，进入「添加设备」。")
@@ -248,7 +249,7 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 		}
 		layer.Children(func() {
 			ui.Row().Style(s.Height(headerHeight), s.NoShrink(true), s.Padding(0, title.Right, 0, title.Left), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(photo.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(14), s.TextColor(p.TextPrimary))
+				ui.Text(photo.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.TextColor(p.TextPrimary))
 				if actions.Compact {
 					if actions.Copy != nil {
 						IconButton(p, Copy, 44, "复制图片", true, copyDisabled, func() { actions.Copy(photo) })

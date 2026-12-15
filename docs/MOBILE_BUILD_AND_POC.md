@@ -16,9 +16,22 @@ adb install -r dist/android/localink-0.1.0.apk
 
 APK 的实际路径以 MyGo 输出为准。若安装时报签名不一致，使用同一签名重新构建，或在可丢弃数据的测试机上卸载旧包。包名为 `app.localink.desktop`，最低 API 29，以使用 MediaStore 的 pending 写入。Android 13 及具备 Photo Picker 系统扩展的设备使用系统 Photo Picker，较早系统使用 SAF 选择图片和视频。提供器授予持久读权限时直接保留 `content://` 引用。只有临时读权限时，发送会将文件复制到应用管理的暂存目录。SAF 持久引用受 400 条历史安全线治理。
 
-Windows 上，如果 MyGo v1.0.0-beta.13 的 SQLite CMake 构建报 `Invalid character escape`，可用临时 Go workspace 构建同版本源码。临时副本将传给 SQLite CMake 的下载目录转换为正斜杠路径。以下命令仍从项目根目录运行。
+Windows 上构建并覆盖安装 Android APK 的常见坑与一步到位流程：
+
+1. **JDK 版本**：Gradle 需要 JDK 17+。若系统默认 `JAVA_HOME` 为 JDK 11，先在当前 PowerShell 会话切换为 Android Studio 内置的 JBR（OpenJDK 21）：`$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'` 并把 `"$env:JAVA_HOME\bin"` 放到 `PATH` 最前。
+2. **SQLite CMake 路径转义**：MyGo v1.0.0-beta.13 在 Windows 下构建 SQLite 插件时可能报 `Invalid character escape`，用临时 Go workspace 复制模块并将 `build.gradle.kts` 里的路径替换为正斜杠。
+3. **避免覆盖安装报签名冲突**：MyGo 默认构建可能生成临时 debug 密钥，覆盖手机已有安装时触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。若需保留手机上的配对与聊天数据，构建完成后用 `apksigner` 按本机 `~/.android/debug.keystore`（alias `androiddebugkey`，密码 `android`）重签再执行 `adb install -r`。
+4. **多设备 / 离线条目**：`adb devices -l` 若同时出现 `offline` 记录与在线无线调试设备，必须传 `-s <serial>` 指定目标设备。
+
+以下命令从仓库根目录运行，输出到 `build/dev-android/android/localink-0.1.0.apk` 并重签后覆盖安装：
 
 ```powershell
+$env:CGO_ENABLED = '0'
+$studioJbr = 'C:\Program Files\Android\Android Studio\jbr'
+if (Test-Path $studioJbr) {
+    $env:JAVA_HOME = $studioJbr
+    $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+}
 $repo = (Get-Location).Path
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $tempWork = Join-Path $tempRoot ('localink-mygo-' + [guid]::NewGuid().ToString('N'))
@@ -37,7 +50,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'go work init failed' }
     } finally { Pop-Location }
     $env:GOWORK = Join-Path $tempWork 'go.work'
-    go run github.com/egoist/mygo/cmd/mygo build -platform android
+    go run github.com/egoist/mygo/cmd/mygo build -platform android -o build/dev-android
     if ($LASTEXITCODE -ne 0) { throw 'Android build failed' }
 } finally {
     $env:GOWORK = $previousGoWork
@@ -47,6 +60,16 @@ try {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
+
+$apk = 'build/dev-android/android/localink-0.1.0.apk'
+$keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
+$apksigner = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Android\Sdk\build-tools\*\apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
+if ($apksigner -and (Test-Path $keystore)) {
+    & $apksigner.FullName sign --ks $keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey $apk
+    if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }
+}
+# 若存在多条设备或 offline 记录，将 <serial> 替换为 `adb devices -l` 中状态为 device 的设备 ID
+# adb -s <serial> install -r $apk
 ```
 
 在 Android 13 及以上的设置中允许 Localink 发通知，再观察前台服务进度。切到后台之前启动传输。Android 15 及以上对 `dataSync` 服务有平台时限。

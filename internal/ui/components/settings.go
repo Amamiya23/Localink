@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -18,8 +19,8 @@ func SettingsPage(body func()) {
 func SettingsGroup(p theme.Palette, icon *ui.SVG, title string, body func()) {
 	ui.Column().Key(title).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Stretch)).Children(func() {
 		ui.Row().Style(s.Padding(0, 4), s.Align(s.Center), s.Gap(7)).Children(func() {
-			Icon(icon, 16, p.TextSecondary)
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.TextPrimary))
+			Icon(icon, 15, p.TextSecondary)
+			ui.Text(title).Style(s.FontSize(theme.GroupSize), s.FontWeight(550), s.TextColor(p.TextPrimary))
 		})
 		SettingsPanel(p, body)
 	})
@@ -30,11 +31,19 @@ func SettingsPanel(p theme.Palette, body func()) {
 }
 
 func SettingRow(p theme.Palette, label, subtitle string, technical bool, body func()) ui.Element {
-	return ui.Row().Key(label).Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(9, 14), s.Gap(8), s.Align(s.Center),
-		controlMotion, s.Background(p.BGSurface), s.Hover(s.Background(p.BGSidebar)), s.FocusWithin(s.Background(p.BGSidebar))).Children(func() {
+	var hint func() string
+	if subtitle != "" {
+		hint = func() string { return subtitle }
+	}
+	return SettingValueRow(p, label, hint, technical, body)
+}
+
+func SettingValueRow(p theme.Palette, label string, subtitle func() string, technical bool, body func()) ui.Element {
+	return ui.Row().Key(label).Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(5, 14), s.Gap(8), s.Align(s.Center),
+		s.Background(p.BGSurface)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Text(label).Style(s.MinWidth(0), s.FontSize(theme.BodySize), s.FontWeight(500), s.TextColor(p.TextPrimary))
-			if subtitle != "" {
+			if subtitle != nil {
 				hint := ui.Text(subtitle).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 				if technical {
 					theme.Technical(hint).Selectable()
@@ -45,18 +54,30 @@ func SettingRow(p theme.Palette, label, subtitle string, technical bool, body fu
 	})
 }
 
-var menuCheck = lineIcon(`<path d="m4 12 5 5L20 6"/>`)
+func SettingsSelect(p theme.Palette, text func() string, label string, width float32, items func() []Action) ui.Element {
+	return Select(p, text, label, width, func() ([]Action, int) {
+		options, current := items(), text()
+		for i, option := range options {
+			if option.Label == current {
+				return options, i
+			}
+		}
+		return options, -1
+	}).Style(s.Height(35))
+}
 
-func SettingsSelect(p theme.Palette, text, label string, width float32, items []Action) ui.Element {
+// Read options when the menu opens so refreshing data keeps the trigger mounted.
+func Select(p theme.Palette, text func() string, label string, width float32, items func() ([]Action, int)) ui.Element {
 	opts := MenuButtonMotion(p)
 	opts.Panel = s.Of(opts.Panel, s.MinWidth(width), s.Width(width), s.Radius(11), s.Padding(4), s.BorderColor(p.BorderSubtle))
 	opts.Item = s.Of(s.Height(35), s.Radius(7), s.Padding(0))
 	opts.Open = ui.NewSignal(false)
 	opts.Placement.Align = s.End
 	build := func(m *ui.Menu) {
-		for _, item := range items {
+		options, current := items()
+		for i, item := range options {
 			m.Item(item.Label).Disabled(item.Disabled).OnClick(item.Run).Content(func(state ui.MenuItemContent) {
-				selected := item.Label == text
+				selected := i == current
 				bg, fg, weight := p.BGSurface, p.TextPrimary, s.Weight(400)
 				if selected {
 					bg, weight = p.BGHover, 600
@@ -71,18 +92,48 @@ func SettingsSelect(p theme.Palette, text, label string, width float32, items []
 					ui.Text(item.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 						s.FontSize(theme.ControlSize), s.FontWeight(weight), s.TextColor(fg))
 					if selected {
-						Icon(menuCheck, 15, p.GreenText)
+						Icon(Check, 15, p.GreenText)
 					}
 				})
 			})
 		}
 	}
-	b := buttonBase(p, label, p.BGSidebar, p.BGHover, p.BGActive, 8, false, nil)
-	return outlined(b, p, false).Style(s.Width(width), s.Height(35), s.Gap(6), s.Justify(s.SpaceBetween),
-		s.When(opts.Open, s.BorderColor(p.ControlBorder))).
+	b := buttonBase(p, label, p.BGSurface, p.BGHover, p.BGActive, 8, false, nil)
+	return outlined(b, p, false).Style(s.Width(width), s.Gap(6), s.Justify(s.SpaceBetween),
+		s.Focused(s.BorderColor(p.BlueFocus)), s.When(opts.Open, s.Background(p.BGHover), s.BorderColor(p.BlueFocus), s.Hover(s.BorderColor(p.BlueFocus)))).
 		PopoverMenuButton(build, opts).Children(func() {
 		ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.TextColor(p.TextPrimary))
-		Icon(ChevronDown, 14, p.TextSecondary)
+		Icon(ChevronDown, 14, p.TextSecondary).Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}, Pose: true}), s.When(opts.Open, s.Rotate(180)))
+	})
+}
+
+func StorageBreakdown(p theme.Palette, values [3]int64) {
+	total := values[0] + values[1] + values[2]
+	ui.Column().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Stretch)).Children(func() {
+		colors := [3]s.Color{p.Accent, p.TextMuted, p.AmberSolid}
+		ui.Box().Style(s.Width(s.Fill), s.Height(7), s.Radius(4), s.Overflow(s.Clip), s.Background(p.BGHover)).
+			Label("已下载文件、缩略图、临时暂存占比").Draw(func(painter *ui.Painter, rect ui.Rect) {
+			if total <= 0 {
+				return
+			}
+			var cumulative int64
+			x := rect.X
+			for i, value := range values {
+				cumulative += value
+				next := rect.X + float32(math.Round(float64(rect.W)*float64(cumulative)/float64(total)))
+				if next > x {
+					painter.Fill(ui.Rect{X: x, Y: rect.Y, W: next - x, H: rect.H}, colors[i], 0)
+				}
+				x = next
+			}
+		})
+		for i, title := range []string{"已下载文件", "缩略图", "临时暂存"} {
+			ui.Row().Key(title).Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(colors[i]))
+				ui.Text(title).Style(s.Grow(1), s.FontSize(12), s.TextColor(p.TextSecondary))
+				theme.Technical(ui.Text(Size(values[i]))).Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
+			})
+		}
 	})
 }
 

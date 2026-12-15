@@ -131,6 +131,46 @@ func TestSidebarSelectionColors(t *testing.T) {
 	}
 }
 
+// A leading status dot used to shift both the device icon and its name.
+func TestSidebarGridAndSelectionMotion(t *testing.T) {
+	left, _, _ := testPair(t)
+	a := testApp(t, left)
+	a.devices[0].online, a.devices[0].unread = true, 101
+	v := ui.NewTester(a.view, 800, 580)
+	v.Advance(time.Second)
+	guide := int(mustVisible(t, v, "已配对设备").X)
+	img := v.Image()
+	for _, name := range []string{"全部内容", "对端 B", "添加设备", "设置"} {
+		row := mustVisible(t, v, name)
+		// Check the painted icon and first glyph separately, allowing for side bearings.
+		ink := func(left, right int) bool {
+			for x := left; x < right; x++ {
+				for y := int(row.Center().Y) - 7; y <= int(row.Center().Y)+7; y++ {
+					if img.RGBAAt(x, y).R < 165 {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if !ink(guide+5, guide+11) || ink(guide+17, guide+22) || !ink(guide+24, guide+29) {
+			t.Errorf("%s icon and name do not follow the heading at %d", name, guide)
+		}
+	}
+	peer := mustVisible(t, v, "对端 B")
+	if dot := mustVisible(t, v, "在线"); dot.X < peer.X+peer.W-30 {
+		t.Fatalf("status dot is outside the trailing column: %+v", dot)
+	}
+	sample := func() uint8 { return v.Image().RGBAAt(int(peer.X+peer.W-10), int(peer.Center().Y)).R }
+	before := sample()
+	click(t, v, "对端 B")
+	mid := sample()
+	v.Advance(time.Second)
+	if after := sample(); !(before > mid && mid > after) || !v.Checked("对端 B") {
+		t.Fatalf("device selection jumped: %d -> %d -> %d", before, mid, after)
+	}
+}
+
 func TestFeedViewportAndWheelHover(t *testing.T) {
 	left, _, peer := testPair(t)
 	a := testApp(t, left)
@@ -564,7 +604,6 @@ func TestWindowButtonsFollowAppearance(t *testing.T) {
 		label string
 		want  mygo.ThemeSource
 	}{{"深色", mygo.ThemeDark}, {"浅色", mygo.ThemeLight}, {"跟随系统", mygo.ThemeSystem}} {
-		click(t, v, "切换外观")
 		click(t, v, tc.label)
 		if buttons != tc.want {
 			t.Fatalf("after selecting %s, window buttons use %q, want %q", tc.label, buttons, tc.want)
@@ -591,7 +630,6 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	}
 	// The exiting modal still blocks clicks until its backdrop clears.
 	v.Advance(200 * time.Millisecond)
-	click(t, v, "切换外观")
 	click(t, v, "深色")
 	v.Frame()
 	if !dark || setting[string](a.settings, "ui.theme") != "dark" {
@@ -618,6 +656,87 @@ func TestSettingsThemeStealthAndIdle(t *testing.T) {
 	v.Advance(2 * time.Second)
 	if frames != before || v.FrameRequested() {
 		t.Fatalf("idle view rebuilt %d frames in 2 seconds", frames-before)
+	}
+}
+
+// Rebuilding the settings tree used to finish switches and conditional rows in one frame.
+func TestSettingsTransitionsAndRest(t *testing.T) {
+	a := testApp(t, testEngine(t, "设置动效"))
+	v := ui.NewTester(a.view, 1400, 840)
+	click(t, v, "设置")
+	v.Advance(time.Second)
+	name, edit := mustVisible(t, v, "本机名称"), mustVisible(t, v, "修改本机名称")
+	if offset := (name.X+edit.X+edit.W)/2 - (1400+sidebarWidth)/2; offset < -1 || offset > 1 || edit.X+edit.W-name.X > 760 {
+		t.Fatalf("settings not centered: %+v %+v", name, edit)
+	}
+	trigger := "自动下载文件大小上限（GB）"
+	click(t, v, trigger)
+	a.refreshSettings()
+	v.Frame()
+	click(t, v, "5 GB")
+	v.Advance(time.Second)
+	has(t, v, "5 GB")
+	y := func() float32 { return mustVisible(t, v, "排除虚拟网卡").Y }
+	start := y()
+	click(t, v, "切换隐身模式")
+	opening := y()
+	v.Advance(time.Second)
+	end := y()
+	if !(start < opening && opening < end) || !v.Checked("切换隐身模式") {
+		t.Fatalf("reveal jumped: %v -> %v -> %v", start, opening, end)
+	}
+	if v.FrameRequested() || v.Animating() || v.Timers() != 0 {
+		t.Fatal("settings did not settle after opening the privacy row")
+	}
+	click(t, v, "切换隐身模式")
+	if closing := y(); !(start < closing && closing < end) {
+		t.Fatalf("collapse jumped to %v", closing)
+	}
+	v.Advance(time.Second)
+	v.SetReduceMotion(true)
+	click(t, v, "切换隐身模式")
+	if got := y(); got != end {
+		t.Fatalf("reduced motion row still moving: %v want %v", got, end)
+	}
+	v.Advance(time.Second)
+	if v.FrameRequested() || v.Animating() || v.Timers() != 0 {
+		t.Fatal("settings still requesting frames or timers at rest")
+	}
+}
+
+// Dark settings cards should sit above the canvas, while non-clickable rows stay steady on hover or child focus.
+func TestDarkSettingsRowHover(t *testing.T) {
+	a := testApp(t, testEngine(t, "深色设置"))
+	a.navigate(settingsPage, "")
+	p := theme.Resolve(theme.Dark, false)
+	v := ui.NewTester(func() { ui.Current().SetTheme(p.Widgets()); a.layout(p) }, 800, 580)
+	row := mustVisible(t, v, "本机名称")
+	sample := func() uint8 { return v.Image().RGBAAt(int(row.Center().X), int(row.Center().Y)).R }
+	base := sample()
+	canvas := v.Image().RGBAAt(sidebarWidth+8, int(row.Center().Y)).R
+	if err := v.Hover("本机名称"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(250 * time.Millisecond)
+	hovered := sample()
+	click(t, v, "切换关闭窗口时最小化至托盘")
+	v.Advance(250 * time.Millisecond)
+	toggleRow := mustVisible(t, v, "关闭窗口时最小化至托盘")
+	focused := v.Image().RGBAAt(int(toggleRow.Center().X), int(toggleRow.Center().Y)).R
+	if !(canvas < base && hovered == base && focused == base) {
+		t.Fatalf("dark canvas=%d, row=%d, hovered=%d, focused=%d", canvas, base, hovered, focused)
+	}
+	// The settings scrollbar should stay inset clear of the titlebar edge and window corner.
+	if err := v.Hover("设置内容"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(100 * time.Millisecond)
+	img := v.Image()
+	if edge := img.RGBAAt(798, titlebarHeight+20).R; edge != canvas {
+		t.Fatalf("scrollbar painted flush against the right edge: got %d want canvas %d", edge, canvas)
+	}
+	if top := img.RGBAAt(791, titlebarHeight+4).R; top != canvas {
+		t.Fatalf("scrollbar painted into the top inset below the titlebar: got %d want canvas %d", top, canvas)
 	}
 }
 
@@ -701,13 +820,18 @@ func TestDesktopControlsFitMinimumWindow(t *testing.T) {
 	fits("发送", 32)
 
 	click(t, v, "设置")
-	header := fits("常规", 16)
-	modify := fits("修改本机名称", 32)
-	appearance := fits("切换外观", 32)
-	if header.Y >= modify.Y || appearance.Y-modify.Y < 48 {
-		t.Fatalf("settings controls are compressed: header %+v, name %+v, appearance %+v", header, modify, appearance)
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		v.SetScale(scale)
+		header := fits("常规", 16)
+		modify := fits("修改本机名称", 32)
+		appearance := fits("切换外观", 32)
+		label := fits("外观", 16)
+		if header.Y >= modify.Y || appearance.Y-modify.Y < 48 || label.X+label.W > appearance.X {
+			t.Fatalf("settings controls overlap at %g: header %+v, name %+v, appearance %+v", scale, header, modify, appearance)
+		}
+		fits("更改", 32)
+		fits("管理存储", 32)
 	}
-	fits("更改", 32)
 	click(t, v, "添加设备")
 	v.Advance(220 * time.Millisecond)
 	if !a.modalBlur {

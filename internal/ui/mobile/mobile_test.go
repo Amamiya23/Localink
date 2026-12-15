@@ -165,6 +165,98 @@ func TestMobileChatPullAndIncomingPairOverlay(t *testing.T) {
 	}
 }
 
+// Android Back used to leave both pairing pages stuck on screen.
+func TestMobilePairingBack(t *testing.T) {
+	a := mobileTestApp(t, t.TempDir())
+	a.navigate(allScreen)
+	a.openAdd()
+	v := ui.NewTester(a.view, 390, 844)
+	click(t, v, "找不到设备？")
+	v.Advance(time.Second)
+	v.Key(0, ui.KeyEscape)
+	v.Advance(time.Second)
+	if a.modal != nil || a.page != addScreen {
+		t.Fatal("closing discovery navigated away or left the modal open")
+	}
+	click(t, v, "我的二维码")
+	uri := a.session.QRURI
+	v.Key(0, ui.KeyBack)
+	if a.page != addScreen || uri == "" || a.session.QRURI != uri || a.qr == nil {
+		t.Fatal("back from QR did not preserve the pairing session")
+	}
+	v.Key(0, ui.KeyBack)
+	if a.page != allScreen || a.session.QRURI != "" || a.session.Code != "" || a.qr != nil {
+		t.Fatal("back from Add did not return to the original tab and clear pairing")
+	}
+}
+
+// A finger tap used to paint keyboard focus on the first unselected item.
+func TestMobileChoiceTouch(t *testing.T) {
+	a := mobileTestApp(t, t.TempDir())
+	a.navigate(settingsScreen)
+	const key = "mobile.lazy_pull_threshold_mb"
+	a.set(key, int64(100))
+	v := ui.NewTester(a.view, 390, 740)
+	v.Advance(time.Second)
+	tap := func(label string) {
+		t.Helper()
+		r := visible(t, v, label)
+		pt := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+		v.FingerDown(pt)
+		v.FingerUp(pt)
+		v.Advance(time.Second)
+	}
+	const first = "10 MB 及以下"
+	tap("更改自动下载")
+	pixel := func(label string) color.RGBA {
+		r := visible(t, v, label)
+		return v.Image().RGBAAt(int(r.X+8), int(r.Y+r.H/2))
+	}
+	base := pixel("20 MB 及以下")
+	if got := pixel(first); got != base || base.A == 0 {
+		t.Fatalf("first row background %v, want %v", got, base)
+	}
+	v.Key(0, ui.KeyDown)
+	v.Advance(time.Second)
+	if pixel(first) == base {
+		t.Fatal("keyboard navigation did not reveal focus")
+	}
+	v.Key(0, ui.KeyBack)
+	v.Advance(time.Second)
+	if _, ok := v.Find(first); ok || setting[int64](a, key) != 100 {
+		t.Fatal("back did not dismiss menu without selecting")
+	}
+	v.Resize(390, 540)
+	v.Advance(time.Second)
+	anchor := visible(t, v, "更改自动下载")
+	tap("更改自动下载")
+	if top := visible(t, v, first); top.Y < 0 || top.Y+top.H > anchor.Y {
+		t.Fatalf("menu did not flip above the lower anchor: first=%+v anchor=%+v", top, anchor)
+	}
+	tap("50 MB 及以下")
+	if _, ok := v.Find(first); ok || setting[int64](a, key) != 50 {
+		t.Fatal("touch selection did not save and close")
+	}
+	tap("外观")
+	visible(t, v, "深色")
+	v.ClickAt(ui.Point{X: 8, Y: 80})
+	v.Advance(time.Second)
+	if _, ok := v.Find("深色"); ok {
+		t.Fatal("outside click did not dismiss appearance menu")
+	}
+	a.conversations = []storage.ConversationSummary{{
+		Conversation: storage.Conversation{PeerDeviceID: "work"}, PeerDisplayName: "Work-PC",
+	}}
+	a.navigate(allScreen)
+	v.Resize(540, 740)
+	v.Advance(time.Second)
+	tap("来源设备")
+	tap("Work-PC")
+	if _, ok := v.Find("所有设备"); ok || a.source != "work" {
+		t.Fatal("source selection did not filter and close")
+	}
+}
+
 func TestSystemBackReturnsFromChat(t *testing.T) {
 	for _, origin := range []screen{devicesScreen, allScreen} {
 		a := New(nil)
@@ -275,6 +367,136 @@ func TestMobileChatDoesNotMarkReadEventsAgain(t *testing.T) {
 	case event := <-events:
 		t.Fatalf("processing a read event emitted another event: %+v", event)
 	default:
+	}
+}
+
+// Hover used to draw a thumb across the right edges of the inset cards.
+func TestMobileSettingsScrollbar(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	a.navigate(settingsScreen)
+	v := ui.NewTester(a.view, 360, 640)
+	v.Advance(time.Second)
+	if a.pageScroll.MaxY() <= 0 {
+		t.Fatal("expected overflowing settings")
+	}
+	before := v.Image()
+	v.MoveTo(ui.Point{X: 180, Y: 180})
+	v.Advance(time.Second)
+	after := v.Image()
+	for y := 100; y < 400; y++ {
+		for x := 332; x < 344; x++ {
+			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				t.Fatalf("scroll indicator over card at %d,%d", x, y)
+			}
+		}
+	}
+}
+
+// A swipe starting on a switch must scroll without toggling or rebuilding the page.
+func TestMobileSettingsScroll(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	a.navigate(settingsScreen)
+	v := ui.NewTester(a.view, 360, 640)
+	v.SetScale(3)
+	v.Advance(time.Second)
+	r := visible(t, v, "切换自动保存到相册")
+	p := ui.Point{X: 180, Y: r.Y + r.H/2}
+	start := v.Stats()
+	v.FingerDown(p)
+	for i := 0; i < 8; i++ {
+		v.Advance(16 * time.Millisecond)
+		p.Y -= 12
+		v.FingerMove(p)
+	}
+	v.FingerUp(p)
+	y := a.pageScroll.Y()
+	if y <= 0 || !v.FingersMoving() {
+		t.Fatalf("drag did not start a fling at %v", y)
+	}
+	v.Advance(64 * time.Millisecond)
+	if a.pageScroll.Y() <= y {
+		t.Fatal("fling did not advance")
+	}
+	v.Advance(3 * time.Second)
+	end := v.Stats()
+	t.Logf("scroll frames=%d painted=%d arranged=%d", end.Frames-start.Frames, end.Painted-start.Painted, end.Arranged-start.Arranged)
+	if end.Made != start.Made || end.Measured != start.Measured || end.Bindings != start.Bindings || end.Layers != start.Layers {
+		t.Fatalf("unexpected work during scroll: %+v -> %+v", start, end)
+	}
+	v.Advance(time.Second)
+	if v.Stats().Frames != end.Frames || v.FingersMoving() || v.Animating() || v.FrameRequested() || v.Timers() != 0 {
+		t.Fatal("settings did not settle")
+	}
+}
+
+// Saving a setting used to remount the whole tab, cutting the reveal short.
+func TestMobileSettingsTransitionAtMinimumWidth(t *testing.T) {
+	a := mobileTestApp(t, t.TempDir())
+	a.navigate(settingsScreen)
+	v := ui.NewTester(a.view, 360, 780)
+	for _, label := range []string{"编辑本机名称", "更改自动下载", "切换自动保存到相册", "切换隐身模式"} {
+		r := visible(t, v, label)
+		if r.X < 16 || r.X+r.W > 344 || r.H < 56 || r.W < 300 {
+			t.Fatalf("%q outside mobile settings: %+v", label, r)
+		}
+	}
+	y := func() float32 { return visible(t, v, "排除虚拟网卡").Y }
+	before := y()
+	click(t, v, "切换隐身模式")
+	mid := y()
+	v.Advance(time.Second)
+	if after := y(); !(before < mid && mid < after) {
+		t.Fatalf("reveal jumped: %v -> %v -> %v", before, mid, after)
+	}
+	click(t, v, "切换允许已配对设备发现我")
+	v.Advance(time.Second)
+	if !setting[bool](a, "network.stealth_allow_trusted_probe") || v.FrameRequested() || v.Animating() || v.Timers() != 0 {
+		t.Fatal("mobile settings did not save and settle")
+	}
+}
+
+// A data refresh used to interrupt the menu and the switch transition.
+func TestMobileTouchSettingsDark(t *testing.T) {
+	a := mobileTestApp(t, t.TempDir())
+	a.navigate(settingsScreen)
+	v := ui.NewTester(a.view, 430, 920)
+	v.SetInsets(36, 12, 24, 10)
+	v.Advance(time.Second)
+	click(t, v, "外观")
+	v.Advance(time.Second)
+	click(t, v, "深色")
+	v.Advance(time.Second)
+	if setting[string](a, "ui.theme") != "dark" {
+		t.Fatal("theme selection was not saved")
+	}
+	row := visible(t, v, "更改自动下载")
+	v.ClickAt(ui.Point{X: row.X + 12, Y: row.Y + 28})
+	a.invalidate()
+	v.Advance(time.Second)
+	item := visible(t, v, "100 MB 及以下")
+	if item.H < 46 || item.X < 10 || item.X+item.W > 418 || item.Y+item.H > 896 {
+		t.Fatalf("menu outside safe area: %+v", item)
+	}
+	click(t, v, "100 MB 及以下")
+	v.Advance(time.Second)
+	if setting[int64](a, "mobile.lazy_pull_threshold_mb") != 100 || v.FrameRequested() || v.Animating() || v.Timers() != 0 {
+		t.Fatal("menu did not save and settle")
+	}
+	click(t, v, "切换自动保存到相册")
+	v.Advance(60 * time.Millisecond)
+	if !v.Animating() {
+		t.Fatal("switch jumped")
+	}
+	v.Advance(time.Second)
+	v.SetPreferences(ui.Preferences{ReduceMotion: true})
+	v.Advance(time.Second)
+	click(t, v, "切换自动保存到相册")
+	// Reduced motion skips the spring but allows the 150 ms color fade.
+	v.Advance(190 * time.Millisecond)
+	if v.Animating() || v.FrameRequested() || v.Timers() != 0 {
+		t.Fatalf("reduced motion switch: animating=%v frame=%v timers=%d", v.Animating(), v.FrameRequested(), v.Timers())
 	}
 }
 

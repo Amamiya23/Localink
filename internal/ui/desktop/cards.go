@@ -102,7 +102,7 @@ func (a *App) drawCard(p theme.Palette, quiet bool, item card, chat bool, highli
 				}
 				ui.Row().Key(raw).Style(s.Gap(6), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 					components.Icon(components.ExternalLink, 13, p.BlueText)
-					theme.Technical(ui.Link(raw, "")).Style(s.FontSize(13), s.TextColor(p.BlueText), s.MinWidth(0),
+					theme.Technical(ui.Link(raw, "")).Style(s.FontSize(theme.ControlSize), s.TextColor(p.BlueText), s.MinWidth(0),
 						s.SingleLine(true), s.Ellipsis("…")).FocusRingColor(p.BlueFocus).
 						OnClick(func() { a.fail("打开链接", mygo.Shell.OpenExternal(raw)) })
 				})
@@ -276,7 +276,11 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 			action = func() { a.pull(att) }
 		}
 		a.fileDrag(b.FocusRingColor(p.BlueFocus), att, action)
-		components.ControlFeedback(b, bg, p.BGSidebar, p.BGSidebar, quiet, 1)
+		hover, pressed := p.BGHover, p.BGActive
+		if bg == p.BGHover {
+			hover, pressed = p.BGActive, p.BorderSubtle
+		}
+		components.ControlFeedback(b, bg, hover, pressed, quiet, 1)
 	}
 	b.Children(func() {
 		ui.Row().Style(s.MinHeight(rowHeight), s.Gap(10), s.Align(s.Center)).Children(func() {

@@ -12,9 +12,11 @@ const (
 	Dark         = "dark"
 	Mono         = "JetBrains Mono, ui-monospace, Cascadia Mono, Consolas, monospace"
 	Sans         = "Inter, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC, system-ui, sans-serif"
-	BodySize     = 14.5
-	ControlSize  = 13.5
-	MetadataSize = 12.5
+	TitleSize    = 15
+	GroupSize    = 14
+	BodySize     = 13.5
+	ControlSize  = 12.5
+	MetadataSize = 11.5
 )
 
 type Palette struct {
@@ -24,7 +26,7 @@ type Palette struct {
 	TextPrimary, TextSecondary, TextMuted                            s.Color
 	Accent, AccentHover, AccentFG, AccentSoft                        s.Color
 	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus     s.Color
-	GreenSolid, GreenBG, GreenText                                   s.Color
+	GreenSolid, GreenHover, GreenBG, GreenText                       s.Color
 	AmberBG, AmberText, AmberSolid, RedBG, RedText                   s.Color
 	AmberHover, AmberPressed, AmberInk, RedHover, RedPressed, RedInk s.Color
 	DockBG, Scrim                                                    s.Color
@@ -41,7 +43,7 @@ var light = (Palette{
 	Accent: s.Hex("#1c2024"), AccentHover: s.Hex("#2b3036"), AccentFG: s.Hex("#ffffff"), AccentSoft: s.Hex("#f0f0f3"),
 	BlueBG: s.Hex("#e6f4fe"), BlueHover: s.Hex("#d5efff"), BluePressed: s.Hex("#c2e5ff"),
 	BlueText: s.Hex("#0d74ce"), BlueInk: s.Hex("#113264"), BlueFocus: s.Hex("#5eb1ef"),
-	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#e6f6eb"), GreenText: s.Hex("#218358"),
+	GreenSolid: s.Hex("#30a46c"), GreenHover: s.Hex("#2b9a66"), GreenBG: s.Hex("#e6f6eb"), GreenText: s.Hex("#218358"),
 	AmberBG: s.Hex("#fff7c2"), AmberText: s.Hex("#ab6400"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#feebec"), RedText: s.Hex("#ce2c31"),
 	AmberHover: s.Hex("#ffee9c"), AmberPressed: s.Hex("#fbe577"), AmberInk: s.Hex("#4f3422"),
 	RedHover: s.Hex("#ffdbdc"), RedPressed: s.Hex("#ffcdce"), RedInk: s.Hex("#641723"),
@@ -58,7 +60,7 @@ var dark = (Palette{
 	Accent: s.Hex("#edeef0"), AccentHover: s.Hex("#ffffff"), AccentFG: s.Hex("#111113"), AccentSoft: s.Hex("#212225"),
 	BlueBG: s.Hex("#0d2847"), BlueHover: s.Hex("#003362"), BluePressed: s.Hex("#004074"),
 	BlueText: s.Hex("#70b8ff"), BlueInk: s.Hex("#c2e6ff"), BlueFocus: s.Hex("#2870bd"),
-	GreenSolid: s.Hex("#30a46c"), GreenBG: s.Hex("#132d21"), GreenText: s.Hex("#3dd68c"),
+	GreenSolid: s.Hex("#30a46c"), GreenHover: s.Hex("#33b074"), GreenBG: s.Hex("#132d21"), GreenText: s.Hex("#3dd68c"),
 	AmberBG: s.Hex("#302008"), AmberText: s.Hex("#ffca16"), AmberSolid: s.Hex("#ffc53d"), RedBG: s.Hex("#3b1219"), RedText: s.Hex("#ff9592"),
 	AmberHover: s.Hex("#3f2700"), AmberPressed: s.Hex("#4d3000"), AmberInk: s.Hex("#ffe7b3"),
 	RedHover: s.Hex("#500f1c"), RedPressed: s.Hex("#611623"), RedInk: s.Hex("#ffd1d9"),
@@ -74,6 +76,14 @@ func Resolve(mode string, systemDark bool) Palette {
 
 func (p Palette) Widgets() *ui.Theme { return p.widgets }
 
+// Canvas sits one step below cards in dark mode.
+func (p Palette) Canvas() s.Color {
+	if p.widgets.Dark {
+		return p.BGApp
+	}
+	return p.BGSidebar
+}
+
 func (p Palette) withWidgets(t *ui.Theme) Palette {
 	t.Background = p.BGApp
 	t.Surface, t.SurfaceHover, t.SurfacePressed = p.BGSidebar, p.BGHover, p.BGActive
@@ -83,7 +93,16 @@ func (p Palette) withWidgets(t *ui.Theme) Palette {
 	t.Success, t.Warning, t.Danger = p.GreenSolid, p.AmberText, p.RedText
 	t.Selection, t.Focus = p.BlueBG, p.BlueFocus
 	t.Inverse, t.InverseText = p.Accent, p.AccentFG
-	t.Scrollbar, t.FontSize, t.Radius = p.TextMuted, BodySize, 8
+	thumb, hover, active := p.TextPrimary.Alpha(.16), p.TextPrimary.Alpha(.32), p.TextPrimary.Alpha(.46)
+	if t.Dark {
+		thumb, hover, active = p.TextPrimary.Alpha(.20), p.TextPrimary.Alpha(.38), p.TextPrimary.Alpha(.54)
+	}
+	t.Scrollbar, t.ScrollbarWidth = thumb, 5
+	t.ScrollbarStyle = ui.ScrollbarStyle{
+		TrackWidth: 11, ThumbWidth: 5, MinLength: 36,
+		Thumb: thumb, Hover: hover, Active: active,
+	}
+	t.FontSize, t.Radius = BodySize, 8
 	t.Font = Sans
 	p.widgets = t
 	return p

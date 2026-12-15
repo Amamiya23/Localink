@@ -67,6 +67,7 @@ type App struct {
 	incoming         *incomingPair
 	pairWork         chan struct{}
 	modal            func()
+	storageOpen      bool
 	modalBlur        bool
 	preview          components.Lightbox
 	previewFiles     []storage.Attachment
@@ -78,6 +79,7 @@ type App struct {
 	openPath         func(string) error
 	devicesRevision  uint64
 	settingsRevision uint64
+	settingsLoaded   uint64
 }
 
 func New(e *engine.Engine) *App {

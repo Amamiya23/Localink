@@ -38,6 +38,8 @@ var controlMotion = ui.Animate(&ui.Transition{
 	Colors:    true, Pose: true,
 })
 
+var ControlColors = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 130 * time.Millisecond}, Colors: true})
+
 func ControlFeedback(e ui.Element, bg, hover, pressed s.Color, quiet bool, pressScale float32) ui.Element {
 	if quiet {
 		hover = bg
@@ -60,17 +62,20 @@ func Field(p theme.Palette) s.Attr {
 }
 
 var thumbMotion = ui.Animate(&ui.Transition{
-	Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Pose: true,
+	Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: .14}}, Pose: true,
 })
 
 func Switch(p theme.Palette, key, label string, on *ui.Signal[bool]) ui.Element {
-	return ui.SwitchBase(on).Key(key).Label("切换"+label).FocusRingColor(p.BlueFocus).
-		Style(s.Width(44), s.Height(24), s.NoShrink(true), s.Padding(2), s.Radius(12),
-			controlMotion, s.Background(p.ControlBorder), s.Checked(s.Background(p.GreenSolid)),
-			s.Hover(s.Scale(1.04)), s.Pressed(s.Scale(.95)), s.Disabled(s.Scale(1), s.Opacity(.48))).
+	return ui.SwitchBase(on).Key(key).Label("切换"+label).Group().FocusRingColor(p.BlueFocus).
+		Style(s.Width(44), s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(10), s.Disabled(s.Opacity(.48))).
 		Children(func() {
-			ui.Box().Style(s.Width(20), s.Height(20), s.Radius(10), s.Background(p.Paper),
-				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}), thumbMotion, s.When(on, s.X(20)))
+			ui.Row().Style(s.Width(38), s.Height(22), s.Padding(2), s.Radius(11),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Oklab: true}, Colors: true}),
+				s.Background(p.ControlBorder), s.GroupHover(s.Background(p.TextMuted)),
+				s.When(on, s.Background(p.GreenSolid), s.GroupHover(s.Background(p.GreenHover)))).Children(func() {
+				ui.Box().Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(p.Paper),
+					s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}), thumbMotion, s.When(on, s.X(16)), s.GroupPressed(s.Scale(.94)))
+			})
 		})
 }
 
@@ -98,5 +103,5 @@ var RevealTransition = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Du
 	s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)))
 
 func MenuButtonMotion(p theme.Palette) ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{Panel: s.Of(s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderStrong), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: p.Shadow}), overlayMotion(140, 100, -4, .97, true))}
+	return ui.PopoverMenuButtonOptions{Panel: s.Of(s.Background(p.BGSurface), s.BorderWidth(1), s.BorderColor(p.BorderStrong), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: p.Shadow}), overlayMotion(155, 110, -5, .98, true))}
 }
