@@ -2,6 +2,10 @@
   "name": "Localink",
   "identifier": "app.localink.desktop",
   "version": "0.1.0",
+  "updates": {
+    "publicKey": "OtZEBBS8RhBS7dsgEemar+IK8yox+uAWynWbriJXHoQ=",
+    "github": "Amamiya23/Localink"
+  },
   "icon": "assets/brand/png/localink-app-icon.png",
   "urlSchemes": ["localink"],
   "windows": {
