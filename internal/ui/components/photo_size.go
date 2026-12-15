@@ -1,10 +1,13 @@
 package components
 
 import (
+	"bytes"
 	"image"
+	"math"
 
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/draw"
+	"localink/internal/core/photo"
 	"localink/internal/core/storage"
 )
 
@@ -13,6 +16,22 @@ const (
 	GalleryBitmapEdge  = 2 * GalleryPhotoHeight
 	PreviewBitmapEdge  = 2048
 )
+
+// GalleryPixels is the long edge of the tile in physical pixels. Bound the
+// decoded surface even for a panoramic photo spanning a very wide window.
+func GalleryPixels(att storage.Attachment, maxWidth float32) int {
+	w, h := PhotoSize(att, nil, maxWidth, GalleryPhotoHeight)
+	c := ui.Current()
+	return min(4*GalleryPhotoHeight, max(1, int(math.Ceil(float64(max(w, h)*c.Scale().Get()*c.Zoom())))))
+}
+
+func ThumbnailBitmap(data []byte) *ui.Bitmap {
+	img, err := photo.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	return ui.NewBitmap(img)
+}
 
 // PhotoBitmap scales before MyGo converts the image to its rendering format.
 func PhotoBitmap(img image.Image, maxEdge int) *ui.Bitmap {

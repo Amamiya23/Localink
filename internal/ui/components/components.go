@@ -37,7 +37,7 @@ func DangerButton(p theme.Palette, text string, action func()) ui.Element {
 }
 
 func OutlinedButton(p theme.Palette, text string, action func()) ui.Element {
-	return outlined(button(p, text, p.BGSidebar, p.TextPrimary, p.BGHover, p.BGActive, 8, false, action), p, false)
+	return outlined(button(p, text, p.ControlBG, p.TextPrimary, p.ControlHover, p.ControlPressed, 8, false, action), p, false)
 }
 
 func FilterChip(p theme.Palette, text string, selected, quiet bool, action func()) ui.Element {
@@ -157,10 +157,61 @@ type Action struct {
 	Disabled bool
 }
 
+func HighlightMotion() ui.Animation {
+	// A spring preserves velocity when the pointer changes targets mid-flight.
+	return ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: .14}}
+}
+
+// MenuHighlight shares one moving background across equal-height menu rows.
+// Create it per menu and draw it first in each clipped row so hit targets stay fixed.
+func MenuHighlight(height, radius float32, fill s.Attr) func(int, ui.MenuItemContent) {
+	var y *ui.Animated
+	active := ui.NewSignal(-1)
+	return func(i int, state ui.MenuItemContent) {
+		if y == nil {
+			y = ui.NewAnimated(-height, HighlightMotion())
+		}
+		top := float32(i) * height
+		move := func(highlighted, _ bool) {
+			if highlighted && !state.Disabled {
+				active.Set(i)
+				if y.Target() < 0 {
+					y.Jump(top)
+				} else {
+					y.Set(top)
+				}
+			} else if active.Peek() == i {
+				active.Set(-1)
+			}
+		}
+		move(ui.Untrack(state.Highlighted.Get), false)
+		ui.Watch(state.Highlighted.Get, move)
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(1), s.Height(height-2), s.Radius(radius), fill, s.Dynamic(func() s.Attr {
+			if active.Get() < 0 {
+				return s.Opacity(0)
+			}
+			return s.Y(y.Get() - top)
+		}))
+	}
+}
+
 func Actions(items []Action) func(*ui.Menu) {
 	return func(menu *ui.Menu) {
-		for _, action := range items {
-			menu.Item(action.Label).Disabled(action.Disabled).OnClick(action.Run)
+		const height, inset = 32, 10
+		menu.Style(s.Background(s.Palette.Surface), s.Padding(4), s.Radius(11))
+		menu.ItemStyle(s.Height(height), s.Padding(0, inset), s.Radius(7))
+		highlight := MenuHighlight(height, 7, s.Background(s.Palette.SurfacePressed))
+		for i, action := range items {
+			menu.Item(action.Label).Disabled(action.Disabled).OnClick(action.Run).Content(func(state ui.MenuItemContent) {
+				fg := s.Palette.Text
+				if state.Disabled {
+					fg = s.Palette.TextMuted
+				}
+				ui.Row().Style(s.Height(height), s.Margin(0, -inset), s.Padding(0, inset), s.Align(s.Center), s.Overflow(s.Clip), s.Background(s.Palette.Surface)).Children(func() {
+					highlight(i, state)
+					ui.Text(action.Label).Style(s.FontSize(theme.BodySize), s.SingleLine(true), s.TextColor(fg))
+				})
+			})
 		}
 	}
 }

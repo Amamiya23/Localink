@@ -18,7 +18,7 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) drawCard(p theme.Palette, quiet bool, item card, chat bool, highlight *regexp.Regexp) {
+func (a *App) drawCard(p theme.Palette, quiet *ui.Signal[bool], item card, chat bool, highlight *regexp.Regexp) {
 	local := item.OriginDeviceID == a.identity.DeviceID
 	file := item.MsgType != storage.MessageMediaGroup && len(item.files) > 0 && item.TextContent == ""
 	width := bubbleWidth(item, chat, local, file)
@@ -28,12 +28,14 @@ func (a *App) drawCard(p theme.Palette, quiet bool, item card, chat bool, highli
 			ui.Spacer()
 			bg = p.BGHover
 		}
+		// Scroll feedback belongs to the controls, not the photo or text subtree.
+		drawFiles := func() {
+			for _, att := range item.files {
+				ui.Dynamic(func() { a.fileCard(p, quiet.Get(), item, att, chat, local, bg, highlight) })
+			}
+		}
 		if file {
-			ui.Column().Style(s.Width(width), s.MinWidth(0), s.Gap(8), s.Align(s.Stretch)).Children(func() {
-				for _, att := range item.files {
-					a.fileCard(p, quiet, item, att, chat, local, bg, highlight)
-				}
-			})
+			ui.Column().Style(s.Width(width), s.MinWidth(0), s.Gap(8), s.Align(s.Stretch)).Children(drawFiles)
 			return
 		}
 		if chat && item.MsgType == storage.MessageMediaGroup && item.TextContent == "" && len(item.files) > 0 {
@@ -74,7 +76,7 @@ func (a *App) drawCard(p theme.Palette, quiet bool, item card, chat bool, highli
 		}
 		bubble.Children(func() {
 			if !chat || !local {
-				a.cardHeader(p, quiet, item, chat, actions)
+				ui.Dynamic(func() { a.cardHeader(p, quiet.Get(), item, chat, actions) })
 			}
 			if item.TextContent != "" {
 				body := ui.Column().Style(s.MinWidth(0), s.Align(s.Stretch)).Selectable().
@@ -108,22 +110,24 @@ func (a *App) drawCard(p theme.Palette, quiet bool, item card, chat bool, highli
 				})
 			}
 			if item.ExtractedOTP != "" {
-				ui.Row().Children(func() { components.OTPCapsule(p, item.ExtractedOTP, quiet, a.copyText) })
+				ui.Row().Children(func() {
+					ui.Dynamic(func() { components.OTPCapsule(p, item.ExtractedOTP, quiet.Get(), a.copyText) })
+				})
 			}
 			if item.MsgType == storage.MessageMediaGroup && len(item.files) > 0 {
 				a.gallery(p, item, width, quiet, highlight, false)
 			} else {
-				for _, att := range item.files {
-					a.fileCard(p, quiet, item, att, chat, local, bg, highlight)
-				}
+				drawFiles()
 			}
 			if chat && local {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 					theme.Technical(ui.Text(formatTime(item.CreatedAt))).Style(s.SingleLine(true), s.NoShrink(true), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 					ui.Text("· "+delivery(item)).Style(s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 					ui.Spacer()
-					components.IconButton(p, components.More, 26, "内容操作", false, quiet, nil).
-						PopoverMenuButton(components.Actions(actions), components.MenuButtonMotion(p))
+					ui.Dynamic(func() {
+						components.IconButton(p, components.More, 26, "内容操作", false, quiet.Get(), nil).
+							PopoverMenuButton(components.Actions(actions), components.MenuButtonMotion(p))
+					})
 				})
 			}
 		})

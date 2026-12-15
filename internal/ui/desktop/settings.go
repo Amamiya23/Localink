@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,16 @@ func (a *App) syncButtonsTheme() {
 	}
 }
 
+// The OS chooses the light or dark backdrop independently of the UI palette.
+func (a *App) syncMaterialTheme() {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		mode := mygo.ThemeSource(setting[string](a.settings, "ui.theme"))
+		if mygo.Theme.Source() != mode {
+			mygo.Theme.SetSource(mode)
+		}
+	}
+}
+
 func (a *App) refreshSettings() {
 	a.settingsRevision++
 	revision := a.settingsRevision
@@ -46,7 +57,14 @@ func (a *App) refreshSettings() {
 				return
 			}
 			stealthChanged := setting[bool](a.settings, "network.stealth_mode") != setting[bool](settings, "network.stealth_mode")
+			previous := a.sidebarMaterial().native
 			a.settings = settings
+			if a.window != nil {
+				a.syncMaterialTheme()
+			}
+			if next := a.sidebarMaterial().native; next != previous && a.setVibrancy != nil {
+				a.setVibrancy(next)
+			}
 			a.settingsLoaded = revision
 			a.syncButtonsTheme()
 			if stats && err == nil {
@@ -88,8 +106,9 @@ func (a *App) settingsView(p theme.Palette) {
 						}).Label("修改本机名称")
 					})
 					components.SettingRow(p, "外观", "", false, func() {
-						a.appearance(p)
+						a.settingSegments(p, "ui.theme", "切换外观", []string{theme.System, theme.Light, theme.Dark}, []string{"跟随系统", "浅色", "深色"})
 					})
+					a.sidebarMaterialSetting(p)
 					a.toggle(p, "desktop.launch_at_login", "开机自启动", "", !a.canLaunchAtLogin, a.launchAtLogin)
 					a.toggle(p, "desktop.close_to_tray", "关闭窗口时最小化至托盘", "", false, nil)
 				})
@@ -150,26 +169,110 @@ func (a *App) settingsView(p theme.Palette) {
 }
 
 // Match keeps the selection moving even when the palette remounts the page.
-type appearanceIndicator struct{}
+type appearanceIndicator string
 
-func (a *App) appearance(p theme.Palette) {
-	const width = 72
-	modes := []string{theme.System, theme.Light, theme.Dark}
-	index := func() int { return max(0, slices.Index(modes, setting[string](a.settings, "ui.theme"))) }
+const sidebarMaterialKey = "desktop.sidebar_material"
+
+type materialChoice struct {
+	value, label string
+	native       mygo.Vibrancy
+}
+
+func sidebarMaterials(os string) []materialChoice {
+	solid := materialChoice{"solid", "纯色", mygo.VibrancyNone}
+	switch os {
+	case "windows":
+		return []materialChoice{{"mica", "Mica", mygo.VibrancyMica}, {"acrylic", "Acrylic", mygo.VibrancyAcrylic}, solid}
+	case "darwin":
+		return []materialChoice{{"system", "系统半透明", mygo.VibrancySidebar}, solid}
+	default:
+		return []materialChoice{solid}
+	}
+}
+
+var materialChoices = sidebarMaterials(runtime.GOOS)
+
+func (a *App) sidebarMaterial() materialChoice {
+	value := setting[string](a.settings, sidebarMaterialKey)
+	for _, choice := range materialChoices {
+		if choice.value == value {
+			return choice
+		}
+	}
+	return materialChoices[0]
+}
+
+func (a *App) sidebarMaterialSetting(p theme.Palette) {
+	if len(materialChoices) < 2 {
+		return
+	}
+	components.SettingRow(p, "侧边栏材质", "", false, func() {
+		var values, labels []string
+		for _, option := range materialChoices {
+			values = append(values, option.value)
+			labels = append(labels, option.label)
+		}
+		a.settingSegments(p, sidebarMaterialKey, "切换侧边栏材质", values, labels)
+	})
+}
+
+func (a *App) settingSegments(p theme.Palette, key, label string, values, labels []string) {
+	const height, inset, radius = 32, 3, 8
+	const innerHeight, innerRadius = height - 2*inset, radius - inset
+	width := float32(216 / len(values))
+	shell, hover, press := p.BGSurface, p.BGSidebar, p.BGHover
+	border, shadow := p.TextPrimary.Alpha(.06), p.Shadow.Alpha(.05)
+	if p.Widgets().Dark {
+		shell, hover, press = p.ControlBG, p.ControlHover, p.ControlPressed
+		border, shadow = p.Paper.Alpha(.08), p.Shadow.Alpha(.24)
+	}
+	hovered := ui.NewSignal(-1)
+	fade := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true})
+	index := func() int { return max(0, slices.Index(values, setting[string](a.settings, key))) }
 	selected := ui.NewSignal(index())
 	ui.Watch(a.loadedSettings, func(_, _ uint64) { selected.Set(index()) })
 	segments := ui.SegmentedBase(selected)
-	segments.Group.Label("切换外观").OnChange(func() { a.set("ui.theme", modes[selected.Peek()]) }).
-		Style(style.NoShrink(true), style.Height(36), style.Padding(3), style.Radius(10), style.Background(p.BGHover)).Children(func() {
-		ui.Box().Style(style.Position(style.Absolute), style.Top(3), style.Left(func() float32 { return float32(3 + width*selected.Get()) }),
-			style.Width(width), style.Height(30), style.Radius(7), style.Background(p.BGSurface),
-			style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond}}, Position: true, Match: appearanceIndicator{}}))
-		for i, label := range []string{"跟随系统", "浅色", "深色"} {
-			segments.Segment().Group().Label(label).FocusRingColor(p.BlueFocus).Style(style.Width(width), style.Height(30), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				ui.Text(label).Style(style.FontSize(theme.ControlSize), components.ControlColors, style.TextColor(p.TextSecondary),
-					style.GroupHover(style.TextColor(p.TextPrimary)),
-					style.When(func() bool { return selected.Get() == i }, style.TextColor(p.TextPrimary), style.FontWeight(550)))
+	segments.Group.Label(label).OnChange(func() { a.set(key, values[selected.Peek()]) }).
+		Style(style.NoShrink(true), style.Height(height), style.Padding(inset), style.Radius(radius), style.Background(shell),
+			style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: shadow})).Draw(func(painter *ui.Painter, r ui.Rect) {
+		painter.Border(r, p.BorderSubtle, 1, radius)
+	}).Children(func() {
+		// Keep hover fills behind the moving selection and away from hit targets.
+		for i := range labels {
+			x := inset + float32(i)*width
+			if i > 0 {
+				adjacent := func(n int) bool { return n == i-1 || n == i }
+				ui.Box().Style(style.Position(style.Absolute), style.Left(x-.5), style.Top(8), style.Width(1), style.Height(16),
+					style.Background(p.TextPrimary.Alpha(.10)), fade, style.Opacity(func() float32 {
+						if adjacent(selected.Get()) {
+							return 0
+						}
+						if adjacent(hovered.Get()) {
+							return .2
+						}
+						return 1
+					}))
+			}
+			ui.Box().Style(style.Position(style.Absolute), style.Left(x), style.Top(inset), style.Width(width), style.Height(innerHeight),
+				style.Radius(innerRadius), style.Background(hover), fade, style.Opacity(0),
+				style.When(func() bool { return hovered.Get() == i && selected.Get() != i }, style.Opacity(1)))
+		}
+		ui.Box().Style(style.Position(style.Absolute), style.Top(inset), style.Left(func() float32 { return inset + width*float32(selected.Get()) }),
+			style.Width(width), style.Height(innerHeight), style.Radius(innerRadius), style.Background(p.SegmentSelected), style.BorderWidth(1), style.BorderColor(border),
+			ui.Animate(&ui.Transition{Animation: components.HighlightMotion(), Position: true, Match: appearanceIndicator(key)}))
+		for i, label := range labels {
+			chosen := func() bool { return selected.Get() == i }
+			segments.Segment().Group().Label(label).FocusRingColor(p.BlueFocus).OnHover(func(in bool) {
+				if in {
+					hovered.Set(i)
+				} else if hovered.Peek() == i {
+					hovered.Set(-1)
+				}
+			}).Style(style.Width(width), style.Height(innerHeight), style.Radius(innerRadius), style.Align(style.Center), style.Justify(style.Center),
+				style.When(func() bool { return !chosen() }, style.Pressed(style.Background(press)))).Children(func() {
+				ui.Text(label).Style(style.FontSize(13), style.SingleLine(true), fade, style.TextColor(p.TextSecondary),
+					style.GroupHover(style.TextColor(p.TextSecondary.MixOklab(p.TextPrimary, .78))),
+					style.When(chosen, style.TextColor(p.TextPrimary), style.FontWeight(500)))
 			})
 		}
 	})

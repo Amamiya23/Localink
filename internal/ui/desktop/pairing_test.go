@@ -9,6 +9,62 @@ import (
 	"localink/internal/core/engine"
 )
 
+// Nearby discovery used to move the QR code and replay the dialog entrance while scanning.
+func TestPairingQRStaysPutDuringDiscovery(t *testing.T) {
+	a := testApp(t, testEngine(t, "电脑"))
+	v := ui.NewTester(a.view, 960, 700)
+	click(t, v, "添加第一台设备")
+	v.Advance(220 * time.Millisecond)
+	initial := mustVisible(t, v, "本机配对二维码")
+	for _, name := range []string{"手机", "平板"} {
+		a.nearby = append(a.nearby, discovery.Advertisement{DeviceID: name, DisplayName: name, Port: 1234, CandidateIPs: []string{"127.0.0.1"}})
+		a.invalidate()
+		v.Frame()
+		mustVisible(t, v, "配对 "+name)
+		for _, delta := range []time.Duration{30 * time.Millisecond, 200 * time.Millisecond} {
+			v.Advance(delta)
+			if qr := mustVisible(t, v, "本机配对二维码"); qr != initial {
+				t.Fatalf("QR moved after discovering %s: %+v -> %+v", name, initial, qr)
+			}
+		}
+	}
+}
+
+// A successful remote scan used to leave the consumed QR dialog on the first-run page.
+func TestDesktopRemoteScanOpensChat(t *testing.T) {
+	scanner, receiver := testEngine(t, "手机"), testEngine(t, "电脑")
+	phone, _ := scanner.Identity()
+	a := testApp(t, receiver)
+	v := ui.NewTester(a.view, 960, 700)
+	click(t, v, "添加第一台设备")
+	v.Advance(250 * time.Millisecond)
+	events, unsubscribe := receiver.Subscribe()
+	defer unsubscribe()
+	if _, err := scanner.PairByQR(t.Context(), a.pair.session.QRURI); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(5 * time.Second)
+	for a.pair != nil {
+		select {
+		case event := <-events:
+			a.applyEvents([]engine.Event{event})
+			v.Frame()
+		case <-deadline:
+			t.Fatal("successful scan did not dismiss Add Device")
+		}
+	}
+	v.Advance(time.Second)
+	if a.page != phone.DeviceID || a.modalBlur {
+		t.Fatal("remote scan did not reveal the paired conversation")
+	}
+	click(t, v, "设置")
+	a.applyEvents([]engine.Event{{Type: engine.EventPairing, PeerID: phone.DeviceID}})
+	v.Frame()
+	if a.page != settingsPage {
+		t.Fatal("a late scan event changed the page after the dialog closed")
+	}
+}
+
 func TestDesktopPairingLinkPairsImmediately(t *testing.T) {
 	sender, receiver := testEngine(t, "扫码设备"), testEngine(t, "二维码设备")
 	receiverID, _ := receiver.Identity()

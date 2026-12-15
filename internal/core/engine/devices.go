@@ -109,6 +109,11 @@ func (e *Engine) SetSetting(ctx context.Context, key string, value any) error {
 func validateSetting(key string, data json.RawMessage) error {
 	invalid := errors.New("invalid value for " + key)
 	switch key {
+	case "desktop.sidebar_material":
+		var material string
+		if json.Unmarshal(data, &material) != nil || (material != "system" && material != "mica" && material != "acrylic" && material != "solid") {
+			return invalid
+		}
 	case "device.display_name", "storage.receive_dir", "ui.theme":
 		var s string
 		if json.Unmarshal(data, &s) != nil || strings.TrimSpace(s) == "" || strings.ContainsRune(s, 0) {

@@ -45,6 +45,7 @@ type App struct {
 	post             func(func())
 	window           *mygo.Window
 	setButtonsTheme  func(mygo.ThemeSource)
+	setVibrancy      func(mygo.Vibrancy)
 	tray             *mygo.Tray
 	trayID           string
 	canLaunchAtLogin bool
@@ -74,6 +75,7 @@ type App struct {
 	previewPhoto     components.PhotoFrame
 	previewKey       string
 	photoDecode      sync.Mutex
+	galleryCache     galleryCache
 	toast            components.Toast
 	clipboardWrite   func(transfer.Data) error
 	openPath         func(string) error
@@ -105,6 +107,13 @@ func (a *App) Open(instanceID string) {
 	a.identity, _ = a.engine.Identity()
 	a.settings, _ = a.engine.Settings()
 	go a.events(events, unsubscribe)
+	material := a.sidebarMaterial().native
+	a.syncMaterialTheme()
+	initial := material
+	// Windows needs a backdrop-capable surface even when starting in solid mode.
+	if runtime.GOOS == "windows" && initial == mygo.VibrancyNone {
+		initial = mygo.VibrancyMica
+	}
 
 	style := mygo.TitleBarHidden
 	if runtime.GOOS == "darwin" {
@@ -113,8 +122,13 @@ func (a *App) Open(instanceID string) {
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: Name, Width: 960, Height: 700, MinWidth: 800, MinHeight: 580,
 		TitleBarStyle: style, TitleBarHeight: titlebarHeight, Content: ui.View(a.view),
+		Vibrancy:        initial,
 		BackgroundColor: "light-dark(#fcfcfd, #111113)",
 	})
+	a.setVibrancy = a.window.SetVibrancy
+	if initial != material {
+		a.setVibrancy(material)
+	}
 	if runtime.GOOS == "windows" {
 		a.setButtonsTheme = a.window.SetWindowButtonsTheme
 		a.syncButtonsTheme()
@@ -218,7 +232,14 @@ func (a *App) applyEvents(events []engine.Event) {
 		case engine.EventNearby:
 			nearby = a.pair != nil
 		case engine.EventPairing:
-			pairing = a.pair != nil
+			if v := a.pair; v != nil {
+				// Outgoing and confirmed requests already navigate in their callbacks.
+				if ev.PeerID != "" && v.operation == nil && a.incoming == nil {
+					v.pairedID = ev.PeerID
+					devices = true
+				}
+				pairing = v.pairedID == ""
+			}
 		case engine.EventPairRequest:
 			pairRequest = true
 		case engine.EventSettings:

@@ -16,14 +16,14 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	_ "golang.org/x/image/webp"
+	"localink/internal/core/photo"
 	"localink/internal/core/storage"
 	"localink/internal/memtrace"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
 )
 
-func (a *App) gallery(p theme.Palette, item card, width float32, quiet bool, match *regexp.Regexp, rightAligned bool) {
+func (a *App) gallery(p theme.Palette, item card, width float32, quiet *ui.Signal[bool], match *regexp.Regexp, rightAligned bool) {
 	count := len(item.files)
 	visible := min(4, count)
 	justify := s.Start
@@ -33,7 +33,7 @@ func (a *App) gallery(p theme.Palette, item card, width float32, quiet bool, mat
 	for index := 0; index < visible; index++ {
 		att := item.files[index]
 		ui.Row().Key("photo-row-"+att.AttID).Style(s.Width(s.Fill), s.Justify(justify)).Children(func() {
-			image := a.galleryImage(att)
+			image := a.galleryImage(att, components.GalleryPixels(att, max(0, width-28)))
 			ui.Dynamic(func() {
 				b := ui.ButtonBase().Key(att.AttID).Style(s.Radius(8), s.Overflow(s.Clip), s.Background(p.BGHover)).Label("预览 " + att.FileName).FocusRingColor(p.BlueFocus)
 				open := func() { a.openPreview(item.files, index) }
@@ -72,7 +72,7 @@ func (a *App) gallery(p theme.Palette, item card, width float32, quiet bool, mat
 				if match != nil || att.Local.State != storage.LocalRef {
 					highlighted(p, att.FileName, match).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(p.TextSecondary))
 				}
-				a.attachmentState(p, quiet, item, att)
+				ui.Dynamic(func() { a.attachmentState(p, quiet.Get(), item, att) })
 			})
 		} else if match != nil && match.MatchString(att.FileName) {
 			highlighted(p, att.FileName, match).Style(s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(p.TextSecondary))
@@ -80,37 +80,37 @@ func (a *App) gallery(p theme.Palette, item card, width float32, quiet bool, mat
 	}
 }
 
-func (a *App) galleryImage(att storage.Attachment) *ui.Signal[*ui.Bitmap] {
-	image := ui.NewSignal[*ui.Bitmap](nil)
-	a.run(func() {
-		if img := a.loadGalleryBitmap(att); img != nil {
-			a.main(func() { image.Set(img) })
-		}
-	})
-	return image
-}
-
-func (a *App) loadGalleryBitmap(att storage.Attachment) *ui.Bitmap {
-	cached := a.galleryThumbnail(att.ThumbHash)
+func (a *App) loadGalleryBitmap(att storage.Attachment, pixels int) *ui.Bitmap {
 	if !available(att) {
-		return cached
+		return a.galleryThumbnail(att.ThumbHash)
 	}
 	var orientation uint16
+	var cached *ui.Bitmap
 	if att.MIMEType == "image/jpeg" {
 		orientation = jpegOrientation(att.Local.Locator)
+		// Reuse a sufficiently detailed JPEG thumbnail on low-DPI screens.
+		// For screenshots prefer the local pixels over a lossy wire preview.
+		if orientation <= 1 {
+			cached = a.galleryThumbnail(att.ThumbHash)
+			if cached != nil {
+				width, height := ui.ImageSize(cached)
+				if max(width, height) >= float32(pixels) {
+					memtrace.Record("gallery-thumbnail-hit", int(width), int(height))
+					return cached
+				}
+			}
+		}
 	}
-	if cached != nil && orientation <= 1 {
-		width, height := ui.ImageSize(cached)
-		memtrace.Record("gallery-thumbnail-hit", int(width), int(height))
-		return cached
-	}
-	if local := a.localGalleryPhoto(att.Local.Locator, orientation); local != nil {
+	if local := a.localGalleryPhoto(att.Local.Locator, max(pixels, components.GalleryBitmapEdge), orientation); local != nil {
 		return local
 	}
-	return cached
+	if cached != nil {
+		return cached
+	}
+	return a.galleryThumbnail(att.ThumbHash)
 }
 
-func (a *App) localGalleryPhoto(path string, orientation uint16) *ui.Bitmap {
+func (a *App) localGalleryPhoto(path string, edge int, orientation uint16) *ui.Bitmap {
 	a.photoDecode.Lock()
 	defer a.photoDecode.Unlock()
 	if a.ctx.Err() != nil {
@@ -118,7 +118,7 @@ func (a *App) localGalleryPhoto(path string, orientation uint16) *ui.Bitmap {
 	}
 	memtrace.Record("gallery-original-start", 0, 0)
 	defer memtrace.Record("gallery-original-end", 0, 0)
-	return displayPhoto(path, components.GalleryBitmapEdge, orientation)
+	return displayPhoto(path, edge, orientation)
 }
 
 func (a *App) galleryThumbnail(hash string) *ui.Bitmap {
@@ -129,8 +129,7 @@ func (a *App) galleryThumbnail(hash string) *ui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	img, _ := ui.DecodeBitmapScaled(data, components.GalleryBitmapEdge)
-	return img
+	return components.ThumbnailBitmap(data)
 }
 
 func (a *App) photoActions(item card, index int) []components.Action {
@@ -144,22 +143,38 @@ func (a *App) photoActions(item card, index int) []components.Action {
 }
 
 func (a *App) openPreview(files []storage.Attachment, index int) {
+	// Snapshot the displayed order, including folded images, without decoding neighbors.
+	id := files[index].AttID
+	var ordered []storage.Attachment
+	for _, item := range a.previewCards() {
+		if item.MsgType == storage.MessageMediaGroup {
+			ordered = append(ordered, item.files...)
+		}
+	}
+	if i := slices.IndexFunc(ordered, func(att storage.Attachment) bool { return att.AttID == id }); i >= 0 {
+		files, index = ordered, i
+	} else {
+		files = slices.Clone(files)
+	}
 	photos := make([]components.Photo, len(files))
 	for i, att := range files {
 		photos[i] = components.Photo{ID: att.AttID, Name: att.FileName}
 	}
-	a.previewFiles = slices.Clone(files)
+	a.previewFiles = files
 	a.previewPhoto, a.previewKey = components.PhotoFrame{}, ""
 	a.preview.Open(photos, index)
 	a.invalidate()
 }
 
-func (a *App) previewFile(photo components.Photo) storage.Attachment {
-	cards := a.feed().cards
+func (a *App) previewCards() []card {
 	if a.search.query != "" {
-		cards = a.search.cards
+		return a.search.cards
 	}
-	for _, item := range cards {
+	return a.feed().cards
+}
+
+func (a *App) previewFile(photo components.Photo) storage.Attachment {
+	for _, item := range a.previewCards() {
 		for _, file := range item.files {
 			if file.AttID == photo.ID {
 				return file
@@ -187,6 +202,7 @@ func (a *App) drawPreview() {
 		Image:   func(photo components.Photo) components.PhotoFrame { return a.previewFrame(a.previewFile(photo)) },
 		Copy:    func(photo components.Photo) { a.copyPhoto(a.previewFile(photo)) },
 		Reveal:  func(photo components.Photo) { a.reveal(a.previewFile(photo)) },
+		CanCopy: func(photo components.Photo) bool { return available(a.previewFile(photo)) },
 		CanLoad: func(photo components.Photo) bool {
 			att := a.previewFile(photo)
 			_, active := a.active[att.AttID]
@@ -213,12 +229,8 @@ func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
 			}
 			if frame.Bitmap == nil {
 				frame.Status = "图片预览不可用"
-				if att.ThumbHash != "" && a.engine != nil {
-					if data, err := a.engine.Thumbnail(att.ThumbHash); err == nil {
-						if bitmap, err := ui.DecodeBitmap(data); err == nil {
-							frame = components.PhotoFrame{Bitmap: bitmap, Status: "缩略图"}
-						}
-					}
+				if bitmap := a.galleryThumbnail(att.ThumbHash); bitmap != nil {
+					frame = components.PhotoFrame{Bitmap: bitmap, Status: "缩略图"}
 				}
 			}
 			a.main(func() {
@@ -291,7 +303,7 @@ func displayPhoto(path string, edge int, orientation uint16) *ui.Bitmap {
 			return bitmap
 		}
 	}
-	img, _, err := image.Decode(f)
+	img, err := photo.Decode(f)
 	if err != nil {
 		return nil
 	}
@@ -308,8 +320,7 @@ func loadPhoto(path string) (image.Image, error) {
 	if _, _, err := photoHeader(f); err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(f)
-	return img, err
+	return photo.Decode(f)
 }
 
 func (a *App) copyPhoto(att storage.Attachment) {

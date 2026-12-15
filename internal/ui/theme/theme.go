@@ -23,6 +23,9 @@ type Palette struct {
 	BGApp, BGSidebar, BGSurface, BGHover, BGActive                   s.Color
 	BorderSubtle, BorderStrong                                       s.Color
 	Divider, ControlBorder, Paper, Shadow                            s.Color
+	ControlBG, ControlHover, ControlPressed, SegmentSelected         s.Color
+	SwitchOff, SwitchOffHover, SwitchThumbOff                        s.Color
+	NavHover, NavSelected, NavPressed                                s.Color
 	TextPrimary, TextSecondary, TextMuted                            s.Color
 	Accent, AccentHover, AccentFG, AccentSoft                        s.Color
 	BlueBG, BlueHover, BluePressed, BlueText, BlueInk, BlueFocus     s.Color
@@ -85,6 +88,18 @@ func (p Palette) Canvas() s.Color {
 }
 
 func (p Palette) withWidgets(t *ui.Theme) Palette {
+	// Translucent Slate overlays preserve the native backdrop's hue.
+	p.NavHover, p.NavSelected, p.NavPressed = p.TextPrimary.Alpha(.045), p.TextPrimary.Alpha(.08), p.TextPrimary.Alpha(.12)
+	p.ControlBG, p.ControlHover, p.ControlPressed = p.BGSidebar, p.BGHover, p.BGActive
+	p.SegmentSelected = p.BGHover.MixOklab(p.BGActive, .35)
+	p.SwitchOff, p.SwitchOffHover, p.SwitchThumbOff = p.ControlBorder, p.TextMuted, p.Paper
+	if t.Dark {
+		p.NavHover, p.NavSelected, p.NavPressed = p.TextPrimary.Alpha(.06), p.TextPrimary.Alpha(.11), p.TextPrimary.Alpha(.15)
+		// On Slate Dark 2 cards, use steps 3–5 for interactive backgrounds.
+		p.ControlBG, p.ControlHover, p.ControlPressed = p.BGHover, p.BGActive, s.Hex("#2e3135")
+		p.SegmentSelected = p.ControlPressed
+		p.SwitchOff, p.SwitchOffHover, p.SwitchThumbOff = p.BorderStrong, p.ControlBorder, p.TextPrimary
+	}
 	t.Background = p.BGApp
 	t.Surface, t.SurfaceHover, t.SurfacePressed = p.BGSidebar, p.BGHover, p.BGActive
 	t.Border, t.Text, t.TextMuted = p.BorderSubtle, p.TextPrimary, p.TextMuted

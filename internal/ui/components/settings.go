@@ -70,37 +70,44 @@ func SettingsSelect(p theme.Palette, text func() string, label string, width flo
 func Select(p theme.Palette, text func() string, label string, width float32, items func() ([]Action, int)) ui.Element {
 	opts := MenuButtonMotion(p)
 	opts.Panel = s.Of(opts.Panel, s.MinWidth(width), s.Width(width), s.Radius(11), s.Padding(4), s.BorderColor(p.BorderSubtle))
-	opts.Item = s.Of(s.Height(35), s.Radius(7), s.Padding(0))
+	const rowHeight = 32
+	opts.Item = s.Of(s.Height(rowHeight), s.Radius(6), s.Padding(0))
 	opts.Open = ui.NewSignal(false)
 	opts.Placement.Align = s.End
 	build := func(m *ui.Menu) {
 		options, current := items()
+		highlight := MenuHighlight(rowHeight, 6, s.Background(p.BGHover))
 		for i, item := range options {
 			m.Item(item.Label).Disabled(item.Disabled).OnClick(item.Run).Content(func(state ui.MenuItemContent) {
 				selected := i == current
-				bg, fg, weight := p.BGSurface, p.TextPrimary, s.Weight(400)
+				fg, weight := p.TextPrimary, s.Weight(400)
 				if selected {
-					bg, weight = p.BGHover, 600
+					weight = 500
 				}
 				if state.Disabled {
 					fg = p.TextMuted
 				}
 				ui.Row().Role(ui.RoleRadio).Checked(selected).Label(item.Label).Style(
-					s.Width(s.Fill), s.Height(35), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), s.Radius(7),
-					controlMotion, s.Background(bg), s.When(state.Highlighted.Get, s.Background(p.BGActive)),
+					s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 6, 0, 8), s.Gap(4), s.Align(s.Center),
+					s.Overflow(s.Clip), s.Background(p.BGSurface),
 				).Children(func() {
+					highlight(i, state)
 					ui.Text(item.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 						s.FontSize(theme.ControlSize), s.FontWeight(weight), s.TextColor(fg))
 					if selected {
-						Icon(Check, 15, p.GreenText)
+						Icon(Check, 14, p.GreenText)
 					}
 				})
 			})
 		}
 	}
-	b := buttonBase(p, label, p.BGSurface, p.BGHover, p.BGActive, 8, false, nil)
+	bg := p.BGSurface
+	if p.Widgets().Dark {
+		bg = p.ControlBG
+	}
+	b := buttonBase(p, label, bg, p.ControlHover, p.ControlPressed, 8, false, nil)
 	return outlined(b, p, false).Style(s.Width(width), s.Gap(6), s.Justify(s.SpaceBetween),
-		s.Focused(s.BorderColor(p.BlueFocus)), s.When(opts.Open, s.Background(p.BGHover), s.BorderColor(p.BlueFocus), s.Hover(s.BorderColor(p.BlueFocus)))).
+		s.Focused(s.BorderColor(p.BlueFocus)), s.When(opts.Open, s.Background(p.ControlHover), s.BorderColor(p.BlueFocus), s.Hover(s.BorderColor(p.BlueFocus)))).
 		PopoverMenuButton(build, opts).Children(func() {
 		ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.TextColor(p.TextPrimary))
 		Icon(ChevronDown, 14, p.TextSecondary).Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}, Pose: true}), s.When(opts.Open, s.Rotate(180)))

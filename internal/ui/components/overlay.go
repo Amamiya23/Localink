@@ -179,6 +179,27 @@ type PhotoFrame struct {
 	Status string
 }
 
+func photoToolbarColor(p theme.Palette) s.Color {
+	if p.Widgets().Dark {
+		return p.BGHover
+	}
+	return p.BGSurface
+}
+
+func photoButton(p theme.Palette, icon *ui.SVG, label string, size float32, run func()) ui.Element {
+	b := ui.ButtonBase().Label(label).FocusRingColor(p.BlueFocus).OnClick(run).
+		Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center))
+	b.Tooltip(label)
+	bg, hover := s.Transparent, p.BGActive
+	if size > 36 {
+		bg, hover = photoToolbarColor(p).Alpha(.9), p.BGActive
+		b.Style(s.BorderWidth(1), s.BorderColor(p.Divider))
+	}
+	return ControlFeedback(b, bg, hover, p.ControlPressed, false, .94).Children(func() {
+		Icon(icon, size/2, p.TextPrimary)
+	})
+}
+
 func (l *Lightbox) Draw(actions PhotoActions) {
 	revision := ui.NewSignal(0)
 	changed := func() {
@@ -196,7 +217,8 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 	if !l.Active() {
 		return
 	}
-	p := theme.Resolve(theme.Dark, true)
+	p := theme.Resolve(theme.System, c.Theme().Dark)
+	toolbar := photoToolbarColor(p)
 	w, h := c.Size().Get().Width, c.Size().Get().Height
 	title := c.TitleBar().Get()
 	safe := c.SafeArea().Get()
@@ -212,7 +234,7 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 	}
 	const headerHeight, footerHeight, statusHeight = 52, 54, 44
 	ui.Overlay(func() {
-		layer := ui.Column().Key("lightbox").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill), s.Background(p.BGApp), s.Padding(top, right+margin, bottom, left+margin), s.Align(s.Stretch)).Modal().Label("图片预览").
+		layer := ui.Column().Key("lightbox").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Canvas()), s.Padding(top, right, bottom, left), s.Align(s.Stretch)).Modal().Label("图片预览").
 			OnScroll(func(ev ui.ScrollEvent) bool {
 				distance := float64(ev.DY)
 				if ev.Precise {
@@ -227,6 +249,9 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 		layer.OverlayShortcut(0, ui.KeyBack, dismiss)
 		step := func(delta int) {
 			n := len(l.Photos)
+			if n < 2 {
+				return
+			}
 			l.Index = (l.Index + delta + n) % n
 			l.Zoom = 1
 			changed()
@@ -248,38 +273,64 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 			stageHeight = max(0, stageHeight-statusHeight)
 		}
 		layer.Children(func() {
-			ui.Row().Style(s.Height(headerHeight), s.NoShrink(true), s.Padding(0, title.Right, 0, title.Left), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(photo.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.TextColor(p.TextPrimary))
+			ui.Row().Style(s.Height(headerHeight), s.NoShrink(true), s.Background(toolbar), s.Padding(0, title.Right+margin, 0, title.Left+margin), s.Gap(8), s.Align(s.Center)).Children(func() {
+				if !actions.Compact {
+					photoButton(p, Back, "关闭", 36, dismiss)
+				}
+				name := ui.Text(photo.Name).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.TextColor(p.TextPrimary))
 				if actions.Compact {
+					name.Style(s.Grow(1))
 					if actions.Copy != nil {
 						IconButton(p, Copy, 44, "复制图片", true, copyDisabled, func() { actions.Copy(photo) })
 					}
 					IconButton(p, Close, 44, "关闭", true, false, dismiss)
 					return
 				}
+				name.DragWindow()
+				if len(l.Photos) > 1 {
+					theme.Technical(ui.Textf("%d / %d", l.Index+1, len(l.Photos))).Style(s.NoShrink(true), s.FontSize(12), s.TextColor(p.TextSecondary))
+				}
+				ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
 				if actions.Copy != nil {
-					Button(p, "复制图片", false, copyDisabled, func() { actions.Copy(photo) })
+					photoButton(p, Copy, "复制图片", 36, func() { actions.Copy(photo) }).Disabled(copyDisabled)
 				}
 				if actions.Reveal != nil {
-					Button(p, "在文件夹中显示", false, false, func() { actions.Reveal(photo) })
+					photoButton(p, Folder, "在文件夹中显示", 36, func() { actions.Reveal(photo) }).Disabled(copyDisabled)
 				}
-				Button(p, "关闭", false, false, dismiss)
+				if title.Right > 0 {
+					ui.Box().Style(s.Width(1), s.Height(18), s.Background(p.BorderSubtle))
+				}
 			})
-			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Margin(0, margin), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).
 				OnClick(dismiss).Children(func() {
 				if frame.Bitmap != nil {
 					iw, ih := ui.ImageSize(frame.Bitmap)
-					fit := min(stageWidth/iw, stageHeight/ih)
+					fitWidth := stageWidth
+					if !actions.Compact && len(l.Photos) > 1 {
+						fitWidth = max(1, stageWidth-2*(44+8))
+					}
+					fit := min(max(1, fitWidth-16)/iw, max(1, stageHeight-20)/ih)
+					bounds := func(inset float32) s.Attr {
+						return s.Dynamic(func() s.Attr {
+							z := zoom.Get() * fit
+							dw, dh := iw*z+2*inset, ih*z+2*inset
+							return s.Of(s.Left((stageWidth-dw)/2), s.Top((stageHeight-dh)/2), s.Width(dw), s.Height(dh))
+						})
+					}
+					// Draw the edge behind the bitmap so its pixels stay untouched.
+					edge := ui.Box().Style(s.Position(s.Absolute), s.BorderWidth(1), s.BorderColor(p.BorderSubtle), bounds(1))
+					if !p.Widgets().Dark {
+						edge.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 7, Color: p.Shadow.Alpha(.08)}))
+					}
 					// Lay out at the actual zoomed size so the renderer samples
 					// the source at that resolution.
-					ui.Image(frame.Bitmap).
-						Fit(ui.Contain).Key(photo.ID).Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
-						z := zoom.Get() * fit
-						dw, dh := iw*z, ih*z
-						return s.Of(s.Left((stageWidth-dw)/2), s.Top((stageHeight-dh)/2), s.Width(dw), s.Height(dh))
-					})).OnClick(func() {})
+					ui.Image(frame.Bitmap).Fit(ui.Contain).Key(photo.ID).Style(s.Position(s.Absolute), bounds(0)).OnClick(func() {})
 				} else {
 					ui.Text(frame.Status).Style(s.TextColor(p.TextSecondary)).OnClick(func() {})
+				}
+				if !actions.Compact && len(l.Photos) > 1 {
+					photoButton(p, ChevronLeft, "上一张", 44, func() { step(-1) }).Style(s.Position(s.Absolute), s.Left(0), s.Top(stageHeight/2-22))
+					photoButton(p, ChevronRight, "下一张", 44, func() { step(1) }).Style(s.Position(s.Absolute), s.Right(0), s.Top(stageHeight/2-22))
 				}
 			})
 			if showStatus {
@@ -293,6 +344,18 @@ func (l *Lightbox) draw(actions PhotoActions, changed func()) {
 				})
 			}
 			ui.Row().Style(s.Height(footerHeight), s.NoShrink(true), s.Gap(10), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				if !actions.Compact {
+					ui.Row().Style(s.Padding(2), s.Radius(20), s.Background(toolbar), s.BorderWidth(1), s.BorderColor(p.Divider), s.Align(s.Center)).Children(func() {
+						photoButton(p, Minus, "缩小", 32, func() { scale(.8) }).Disabled(func() bool { return zoom.Get() <= .35 })
+						reset := ui.ButtonBase().Label("适应窗口").OnClick(func() { l.Zoom = 1; zoom.Set(1) }).FocusRingColor(p.BlueFocus)
+						reset.Tooltip("适应窗口")
+						reset.Style(s.Width(58), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.BGActive))).Children(func() {
+							theme.Technical(ui.Text(func() string { return fmt.Sprintf("%.0f%%", 100*zoom.Get()) })).Style(s.FontSize(12), s.TextColor(p.TextPrimary))
+						})
+						photoButton(p, Plus, "放大", 32, func() { scale(1.25) }).Disabled(func() bool { return zoom.Get() >= 5 })
+					})
+					return
+				}
 				if len(l.Photos) > 1 {
 					IconButton(p, ChevronLeft, 44, "上一张", true, false, func() { step(-1) })
 				}

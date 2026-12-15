@@ -22,6 +22,7 @@ func defaultSettings() map[string]json.RawMessage {
 		"ui.theme":                            json.RawMessage(`"system"`),
 		"desktop.launch_at_login":             json.RawMessage(`false`),
 		"desktop.close_to_tray":               json.RawMessage(`true`),
+		"desktop.sidebar_material":            json.RawMessage(`"system"`),
 		"storage.receive_dir":                 receiveDir,
 		"storage.thumb_cache_limit_mb":        thumbLimit,
 		"storage.safety_valve_min_free_gb":    json.RawMessage(`5`),

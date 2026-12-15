@@ -3,7 +3,6 @@ package mobile
 import (
 	"bytes"
 	"errors"
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	native "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/mobilebridge"
+	"localink/internal/core/photo"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
 )
@@ -344,7 +344,7 @@ func (a *App) pastedImage(file mobilebridge.NativeFileRef) *ui.Bitmap {
 	if file.Temporary {
 		if f, err := os.Open(file.Locator); err == nil {
 			defer f.Close()
-			if img, _, err := image.Decode(f); err == nil {
+			if img, err := photo.Decode(f); err == nil {
 				return components.PhotoBitmap(img, components.GalleryBitmapEdge)
 			}
 		}

@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/draw"
 	"golang.org/x/image/webp"
 	"localink/internal/core/mobilebridge"
+	"localink/internal/core/photo"
 	"localink/internal/core/protocol"
 	"localink/internal/core/storage"
 	"localink/internal/platform"
@@ -264,7 +265,7 @@ func thumbnail(src io.ReadSeeker) ([]byte, int64, int64) {
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return nil, w, h
 	}
-	img, _, err := image.Decode(src)
+	img, err := photo.Decode(src)
 	if err != nil {
 		return nil, w, h
 	}

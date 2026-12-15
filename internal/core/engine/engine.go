@@ -371,7 +371,7 @@ func (r *runtime) paired(d storage.Device) {
 		r.blobs.AllowPeer(d.DeviceID)
 		r.ws.EnsurePeer(d.DeviceID)
 		r.engine.emit(Event{Type: EventDevices, PeerID: d.DeviceID})
-		r.engine.emit(Event{Type: EventPairing})
+		r.engine.emit(Event{Type: EventPairing, PeerID: d.DeviceID})
 	}
 }
 

@@ -26,6 +26,7 @@ type pairingView struct {
 	manualOpen bool
 	codeOpen   bool
 	selected   string
+	pairedID   string
 	target     netip.AddrPort
 	until      time.Time
 	scanning   bool
@@ -247,19 +248,18 @@ func countdown(until time.Time) *ui.Signal[int] {
 	return seconds
 }
 
-func (a *App) pairView(p theme.Palette) {
-	c := ui.Current()
-	v := a.pair
-	if !v.session.ExpiresAt.IsZero() && v.until.IsZero() {
-		v.until = c.Now().Add(time.Duration(v.session.RemainingSeconds) * time.Second)
-	}
-	seconds := countdown(v.until)
+func (a *App) pairView(p theme.Palette, v *pairingView) {
 	close := func() {
 		if a.modal == nil && a.incoming == nil {
 			a.closePair()
 		}
 	}
-	components.Modal(p, "添加设备", 460, close, func() {
+	body := func() {
+		a.changed.Get()
+		if !v.session.ExpiresAt.IsZero() && v.until.IsZero() {
+			v.until = ui.Current().Now().Add(time.Duration(v.session.RemainingSeconds) * time.Second)
+		}
+		seconds := countdown(v.until)
 		ui.Column().Style(s.Gap(8), s.Align(s.Stretch)).Children(func() {
 			ui.Row().Style(s.Height(28), s.Gap(6), s.Align(s.Center)).Children(func() {
 				pairSectionLabel(p, "附近设备").Style(s.Grow(1))
@@ -306,7 +306,8 @@ func (a *App) pairView(p theme.Palette) {
 			}
 			a.invalidate()
 		}).Style(s.AlignSelf(s.Start), s.Height(28))
-	})
+	}
+	components.Modal(p, "添加设备", 460, close, func() { ui.Dynamic(body) })
 }
 
 func pairSectionLabel(p theme.Palette, label string) ui.Element {
@@ -418,9 +419,14 @@ func pairingError(err error) string {
 
 func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 	count := 0
-	scroll := ui.ScrollView().Style(s.MaxHeight(108), s.MinHeight(36), s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGSidebar), s.BorderWidth(1), s.BorderColor(p.Divider)).ScrollbarInsets(s.Pad(4, 2, 4, 0))
+	// Reserve two rows so discovery never shifts the QR code under the camera.
+	const rowHeight = 52
+	const listHeight = 2*rowHeight + 1 // includes the separator
+	scroll := ui.ScrollView().Style(s.Height(listHeight+2), s.NoShrink(true), s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGSidebar), s.BorderWidth(1), s.BorderColor(p.Divider)).ScrollbarInsets(s.Pad(4, 2, 4, 0))
 	scroll.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+		group := ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch))
+		group.Children(func() {
+			track := hoverTrack(group, p.BGHover, 42, 7)
 			for _, ad := range a.nearby {
 				trusted := false
 				for _, d := range a.devices {
@@ -446,7 +452,7 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(p.Divider))
 				}
 				count++
-				ui.Row().Key(ad.DeviceID).Style(s.Height(52), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Key(ad.DeviceID).Style(s.Height(rowHeight), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
 					icon := components.DeviceIcon(ad.DeviceType)
 					if strings.Contains(strings.ToLower(ad.DisplayName), "macbook") {
 						icon = components.Laptop
@@ -463,7 +469,10 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 							}
 							a.invalidate()
 						})
-					bg, hover := s.Transparent, p.BGHover
+					if v.operation == nil {
+						track(selectTarget)
+					}
+					bg, hover := s.Transparent, s.Transparent
 					if selected {
 						bg, hover = p.BGActive, p.BorderSubtle
 					}
@@ -481,7 +490,9 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 				})
 			}
 			if count == 0 {
-				ui.Text("暂无附近设备").Style(s.Padding(11, 14), s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
+				ui.Box().Style(s.Height(listHeight), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					ui.Text("暂无附近设备").Style(s.FontSize(theme.ControlSize), s.TextColor(p.TextSecondary))
+				})
 			}
 		})
 	})

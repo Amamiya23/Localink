@@ -71,9 +71,9 @@ func Switch(p theme.Palette, key, label string, on *ui.Signal[bool]) ui.Element 
 		Children(func() {
 			ui.Row().Style(s.Width(38), s.Height(22), s.Padding(2), s.Radius(11),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Oklab: true}, Colors: true}),
-				s.Background(p.ControlBorder), s.GroupHover(s.Background(p.TextMuted)),
+				s.Background(p.SwitchOff), s.GroupHover(s.Background(p.SwitchOffHover)),
 				s.When(on, s.Background(p.GreenSolid), s.GroupHover(s.Background(p.GreenHover)))).Children(func() {
-				ui.Box().Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(p.Paper),
+				ui.Box().Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.Paper)),
 					s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}), thumbMotion, s.When(on, s.X(16)), s.GroupPressed(s.Scale(.94)))
 			})
 		})

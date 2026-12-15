@@ -73,11 +73,11 @@ func TestLightboxZoomAndNavigation(t *testing.T) {
 	point := ui.Point{X: 320, Y: 240}
 	v.Pinch(point, 2)
 	v.Pinch(point, 1.5)
-	if !v.HasText("1 / 2  ·  300%") || loads != 1 {
+	if !v.HasText("1 / 2") || !v.HasText("300%") || loads != 1 {
 		t.Fatalf("zoom %v, image loads %d", box.Zoom, loads)
 	}
 	v.Key(0, ui.KeyRight)
-	if !v.HasText("第二张") || !v.HasText("2 / 2  ·  100%") {
+	if !v.HasText("第二张") || !v.HasText("2 / 2") || !v.HasText("100%") {
 		t.Fatal("navigation did not reset zoom")
 	}
 	v.Key(0, ui.KeyEscape)

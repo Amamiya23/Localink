@@ -147,7 +147,8 @@ internal object LocalinkFiles {
 
         val sample = BitmapFactory.Options()
         sample.inSampleSize = 1
-        while (maxOf(width, height).toLong() > THUMB_EDGE.toLong() * sample.inSampleSize) {
+        // Keep at least THUMB_EDGE pixels before the final filtered resize.
+        while (maxOf(width, height).toLong() >= 2L * THUMB_EDGE * sample.inSampleSize) {
             sample.inSampleSize *= 2
         }
         val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, sample) } ?: return

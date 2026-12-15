@@ -22,6 +22,7 @@ const (
 
 func (a *App) view() {
 	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
 	ui.DynamicOn(func() string {
 		a.changed.Get()
 		return setting[string](a.settings, "ui.theme")
@@ -38,13 +39,13 @@ func (a *App) view() {
 }
 
 func (a *App) layout(p theme.Palette) {
-	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.BGApp), style.Align(style.Stretch))
+	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
 	components.BindBackdrop(root, p, func() bool { a.changed.Get(); return a.dialogOpen() }, func(blur bool) { a.modalBlur = blur })
 	over := ui.NewSignal(false)
 	root.OnFileDrop(a.drop).OnFileDragOver(over.Set)
 	root.Children(func() {
 		a.sidebar(p)
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(p.BGApp), style.Align(style.Stretch)).Children(func() {
 			ui.DynamicOn(func() string { a.changed.Get(); return a.page }, func(string) { ui.Dynamic(func() { a.header(p) }) })
 			ui.DynamicOn(func() bool { a.changed.Get(); return a.page == settingsPage }, func(settings bool) {
 				if settings {
@@ -81,11 +82,13 @@ func (a *App) layout(p theme.Palette) {
 		})
 	})
 	ui.Show(func() bool { a.changed.Get(); return a.storageOpen }, func() { a.storageDialog(p) })
+	ui.DynamicOn(func() *pairingView { a.changed.Get(); return a.pair }, func(v *pairingView) {
+		if v != nil {
+			a.pairView(p, v)
+		}
+	})
 	ui.Dynamic(func() {
 		a.changed.Get()
-		if a.pair != nil {
-			a.pairView(p)
-		}
 		if a.modal != nil {
 			a.modal()
 		}
@@ -106,7 +109,15 @@ func (a *App) modalOpen() bool {
 }
 
 func (a *App) sidebar(p theme.Palette) {
-	ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Background(p.BGSidebar), style.Align(style.Stretch)).DragWindow().
+	material := ui.Current().Vibrancy()
+	bg := func() style.Color {
+		a.changed.Get()
+		if material.Get() && a.sidebarMaterial().native != "" {
+			return style.Transparent
+		}
+		return p.BGSidebar
+	}
+	ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Background(bg), style.Align(style.Stretch)).DragWindow().
 		Draw(func(painter *ui.Painter, r ui.Rect) {
 			painter.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}, p.Divider, 0)
 		}).Children(func() {
@@ -123,23 +134,28 @@ func (a *App) sidebar(p theme.Palette) {
 			ui.Text(Name).Style(style.FontSize(theme.TitleSize), style.FontWeight(600))
 		})
 		ui.Column().Style(style.Padding(0, 8, 10, 8), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			a.navItem(p, components.Inbox, "全部内容", func() bool { return a.page == allPage }, func() { a.navigate(allPage, "") }, nil)
+			a.navItem(p, components.Inbox, "全部内容", func() bool { return a.page == allPage }, func() { a.navigate(allPage, "") }, nil).
+				Style(style.When(func() bool { a.changed.Get(); return a.page != allPage }, style.Hover(style.Background(p.NavHover))))
 			ui.Row().Style(style.Height(26), style.NoShrink(true), style.Padding(0, navInset), style.Align(style.Center), style.Margin(14, 0, 0, 0)).DragWindow().Children(func() {
 				ui.Text("已配对设备").Style(style.FontSize(theme.MetadataSize), style.FontWeight(500), style.TextColor(p.TextSecondary))
 			})
 			ui.ScrollView().Style(style.MaxHeight(320), style.MinHeight(0)).ScrollbarInsets(style.Pad(2, 2, 2, 0)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2)).Children(func() {
+				group := ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2))
+				group.Children(func() {
+					track := hoverTrack(group, p.NavHover, 35, 8)
 					ui.ForStore(func() []device { a.changed.Get(); return a.devices }, func(d device) string { return d.DeviceID }, func(peer *ui.Store[device]) {
 						d := peer.Peek()
-						a.navItem(p, components.DeviceIcon(d.DeviceType), d.DisplayName, func() bool { return a.page == d.DeviceID }, func() { a.navigate(d.DeviceID, "") }, peer)
+						track(a.navItem(p, components.DeviceIcon(d.DeviceType), d.DisplayName, func() bool { return a.page == d.DeviceID }, func() { a.navigate(d.DeviceID, "") }, peer))
 					})
 				})
 			})
 			ui.Box().Style(style.Grow(1)).DragWindow()
 			ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(p.Divider), style.Margin(0, 0, 7, 0)).DragWindow()
-			ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2)).Children(func() {
-				a.navItem(p, components.Plus, "添加设备", func() bool { return a.pair != nil }, a.openPair, nil)
-				a.navItem(p, components.Settings, "设置", func() bool { return a.page == settingsPage }, func() { a.navigate(settingsPage, "") }, nil)
+			footer := ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2))
+			footer.Children(func() {
+				track := hoverTrack(footer, p.NavHover, 35, 8)
+				track(a.navItem(p, components.Plus, "添加设备", func() bool { return a.pair != nil }, a.openPair, nil))
+				track(a.navItem(p, components.Settings, "设置", func() bool { return a.page == settingsPage }, func() { a.navigate(settingsPage, "") }, nil))
 			})
 		})
 	})
@@ -147,7 +163,7 @@ func (a *App) sidebar(p theme.Palette) {
 
 const navInset = 10
 
-func (a *App) navItem(p theme.Palette, icon *ui.SVG, label string, active func() bool, click func(), peer *ui.Store[device]) {
+func (a *App) navItem(p theme.Palette, icon *ui.SVG, label string, active func() bool, click func(), peer *ui.Store[device]) ui.Element {
 	selected := ui.NewMemo(func() bool { a.changed.Get(); return active() })
 	name := func() string { return label }
 	if peer != nil {
@@ -155,16 +171,11 @@ func (a *App) navItem(p theme.Palette, icon *ui.SVG, label string, active func()
 	}
 	// Checked retains the accessible state without Selected's solid accent fill.
 	b := ui.ButtonBase().Style(style.Height(35), style.NoShrink(true), style.Padding(0, 14, 0, navInset), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Justify(style.Start)).Label(name).Checked(selected).OnClick(click).FocusRingColor(p.BlueFocus)
-	components.ControlFeedback(b, style.Transparent, p.BGHover, p.BGActive, false, .98).Style(
-		style.When(func() bool {
-			a.changed.Get()
-			f := a.feeds[a.page]
-			return f != nil && f.quiet.Get()
-		}, style.Hover(style.Background(style.Transparent))),
-		style.When(selected, style.Background(p.BGActive), style.Hover(style.Background(p.BGActive)), style.Pressed(style.Background(p.BorderSubtle))),
+	return components.ControlFeedback(b, style.Transparent, style.Transparent, p.NavPressed, false, .98).Style(
+		style.When(selected, style.Background(p.NavSelected), style.Hover(style.Background(p.NavSelected)), style.Pressed(style.Background(p.NavPressed))),
 	).Children(func() {
 		ink := style.When(func() bool { return selected.Get() || peer != nil && peer.Get().online }, style.TextColor(p.TextPrimary))
-		components.Icon(icon, 16, p.TextSecondary).Style(ink)
+		components.Icon(icon, 16, p.TextSecondary).Style(ink, components.ControlColors, style.When(selected, style.TextColor(p.BlueText)))
 		ui.Text(name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(13), style.TextColor(p.TextSecondary), ink, style.When(selected, style.FontWeight(550)))
 		if peer == nil {
 			return
@@ -280,10 +291,21 @@ func (a *App) searchControl(p theme.Palette) {
 func (a *App) filterControls(p theme.Palette, f *feedState) {
 	ui.DynamicOn(func() contentFilter { a.changed.Get(); return f.filter }, func(filter contentFilter) {
 		ui.Dynamic(func() {
-			for i, label := range filters {
-				kind := contentFilter(i)
-				components.FilterChip(p, label, kind == filter, f.quiet.Get(), func() { a.filter(kind, f.source) })
-			}
+			quiet := f.quiet.Get()
+			group := ui.Row().Style(style.Gap(6), style.Align(style.Center))
+			group.Children(func() {
+				track := hoverTrack(group, p.BGActive, 29, 15)
+				for i, label := range filters {
+					kind := contentFilter(i)
+					chip := components.FilterChip(p, label, kind == filter, quiet, func() { a.filter(kind, f.source) })
+					if kind != filter {
+						chip.Style(style.Background(style.Transparent), style.Hover(style.Background(style.Transparent)))
+					}
+					if !quiet {
+						track(chip)
+					}
+				}
+			})
 		})
 	})
 	ui.Spacer()
@@ -354,7 +376,7 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 			ui.Row().Style(style.Padding(4), style.Justify(style.Center)).Children(func() { ui.Dynamic(more) })
 		}
 		l := ui.List(cards, func(item card) string { return item.MsgID }, func(item card, row ui.ListRow) {
-			ui.Dynamic(func() { a.drawCard(p, f.quiet.Get(), item, chat, s.match) })
+			ui.Dynamic(func() { a.drawCard(p, f.quiet, item, chat, s.match) })
 		}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(5, 0)).Label("内容列表")
 		l.ScrollbarInsets(style.Pad(6, 4, 8, 0))
 		l.TrackScroll(scroll)

@@ -82,6 +82,7 @@ func choiceButton(p theme.Palette, label string, items func() ([]components.Acti
 	opts.Item = s.Of(s.Height(48), s.Radius(13), s.Padding(0))
 	build := func(m *ui.Menu) {
 		choices, current := items()
+		highlight := components.MenuHighlight(48, 13, s.Of(s.Background(p.BGHover), s.GroupPressed(s.Background(p.BGActive))))
 		for i, item := range choices {
 			m.Item(item.Label).Disabled(item.Disabled).OnClick(item.Run).Content(func(state ui.MenuItemContent) {
 				selected := i == current
@@ -92,8 +93,9 @@ func choiceButton(p theme.Palette, label string, items func() ([]components.Acti
 				if state.Disabled {
 					fg = p.TextMuted
 				}
-				ui.Row().Role(ui.RoleRadio).Checked(selected).Label(item.Label).Style(s.Width(s.Fill), s.Height(48), s.Radius(13), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
-					components.ControlColors, s.Background(p.BGSurface), s.When(state.Highlighted.Get, s.Background(p.BGHover)), s.Pressed(s.Background(p.BGActive))).Children(func() {
+				ui.Row().Group().Role(ui.RoleRadio).Checked(selected).Label(item.Label).Style(s.Width(s.Fill), s.Height(48), s.Radius(13), s.Padding(0, 12), s.Align(s.Center), s.Gap(8),
+					s.Overflow(s.Clip), s.Background(p.BGSurface), s.Pressed(s.Background(p.BGActive))).Children(func() {
+					highlight(i, state)
 					ui.Text(item.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(15), s.TextColor(fg))
 					if selected {
 						components.Icon(components.Check, 18, p.GreenText)
@@ -119,8 +121,8 @@ func (a *App) toggle(p theme.Palette, key, label string) ui.Element {
 	return touchRow(e, p, label, func() {
 		ui.Row().Style(s.NoShrink(true), s.Width(48), s.Height(28), s.Padding(2), s.Radius(14),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Oklab: true}, Colors: true}),
-			s.Background(p.ControlBorder), s.When(on, s.Background(p.GreenSolid))).Children(func() {
-			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(p.Paper), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}),
+			s.Background(p.SwitchOff), s.When(on, s.Background(p.GreenSolid))).Children(func() {
+			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.Paper)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: .14}}, Pose: true}), s.When(on, s.X(20)), s.GroupPressed(s.Scale(.94)))
 		})
 	})

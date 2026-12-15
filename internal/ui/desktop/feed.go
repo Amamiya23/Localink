@@ -129,6 +129,11 @@ func (a *App) refreshDevices() {
 			if a.tray != nil {
 				a.tray.SetMenu(a.trayMenu())
 			}
+			if v := a.pair; v != nil && v.pairedID != "" {
+				if peer := a.device(v.pairedID); peer.DeviceID != "" {
+					a.openPairedChat(peer.Device)
+				}
+			}
 			if a.page != allPage && a.page != settingsPage && a.device(a.page).DeviceID == "" {
 				a.navigate(allPage, "")
 			} else if a.page == allPage && a.feed().source != "" && a.device(a.feed().source).DeviceID == "" {

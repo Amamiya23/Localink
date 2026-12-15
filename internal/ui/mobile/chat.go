@@ -19,6 +19,7 @@ import (
 	native "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/core/mobilebridge"
+	"localink/internal/core/photo"
 	"localink/internal/core/storage"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
@@ -367,7 +368,7 @@ func (a *App) gallery(p theme.Palette, files []storage.Attachment, width float32
 	for index := 0; index < min(4, len(files)); index++ {
 		att := files[index]
 		ui.Row().Key("photo-row-"+att.AttID).Style(s.Width(s.Fill), s.NoShrink(true), s.Justify(justify)).Children(func() {
-			image := a.galleryImage(att)
+			image := a.galleryImage(att, components.GalleryPixels(att, width))
 			ui.Dynamic(func() {
 				thumb := image.Get()
 				cell := ui.ButtonBase().Key(att.AttID).Style(s.Radius(12), s.Overflow(s.Clip), s.Background(p.BGHover), s.Align(s.Center), s.Justify(s.Center)).Label(att.FileName).FocusRingColor(p.BlueFocus).
@@ -392,12 +393,12 @@ func (a *App) gallery(p theme.Palette, files []storage.Attachment, width float32
 	}
 }
 
-func (a *App) galleryImage(att storage.Attachment) *ui.Signal[*ui.Bitmap] {
+func (a *App) galleryImage(att storage.Attachment, pixels int) *ui.Signal[*ui.Bitmap] {
 	image := ui.NewSignal[*ui.Bitmap](nil)
 	a.run(func() {
 		var bitmap *ui.Bitmap
 		if bridge, ok := a.bridge.(mobilebridge.ImagePreviewer); ok && att.Local.Locator != "" {
-			if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, components.GalleryBitmapEdge); err == nil {
+			if img, err := bridge.DecodeImagePreview(a.ctx, att.Local.Locator, max(pixels, components.GalleryBitmapEdge)); err == nil {
 				bitmap = ui.NewBitmap(img)
 			}
 		}
@@ -456,8 +457,7 @@ func (a *App) cachedThumbnail(hash string) *ui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	bitmap, _ := ui.DecodeBitmap(data)
-	return bitmap
+	return components.ThumbnailBitmap(data)
 }
 
 func (a *App) previewFrame(att storage.Attachment) components.PhotoFrame {
@@ -571,8 +571,7 @@ func (a *App) readPhoto(att storage.Attachment) (image.Image, error) {
 		return nil, err
 	}
 	defer closeReader()
-	img, _, err := image.Decode(r)
-	return img, err
+	return photo.Decode(r)
 }
 
 func (a *App) deviceMenu(peer string) {

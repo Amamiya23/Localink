@@ -116,15 +116,22 @@ func TestSidebarSelectionColors(t *testing.T) {
 				ui.Current().SetTheme(p.Widgets())
 				a.layout(p)
 			}, 960, 700)
+			var selectedRed uint8
 			for _, label := range []string{"对端 B", "全部内容", "设置"} {
 				if label != "对端 B" {
 					click(t, v, label)
 				}
+				v.MoveTo(ui.Point{X: 300, Y: 20})
 				v.Advance(200 * time.Millisecond)
 				r := mustVisible(t, v, label)
-				got := v.Image().RGBAAt(int(r.X+r.W-10), int(r.Y+r.H/2))
-				if got.R != p.BGActive.R || got.G != p.BGActive.G || got.B != p.BGActive.B {
-					t.Errorf("%s selected background = %v, want %v", label, got, p.BGActive)
+				frame := v.Image()
+				got := frame.RGBAAt(int(r.X+r.W-10), int(r.Center().Y))
+				if label == "对端 B" {
+					selectedRed = got.R
+				}
+				leftEdge := frame.RGBAAt(int(r.X+1), int(r.Center().Y))
+				if got.R != selectedRed || got.R == p.BGSidebar.R || leftEdge != got {
+					t.Errorf("%s inconsistent selection: background=%v left edge=%v", label, got, leftEdge)
 				}
 			}
 		})
@@ -555,7 +562,7 @@ func TestDesktopGalleryLoadsLocalImageAtDisplayResolution(t *testing.T) {
 	att := storage.Attachment{AttID: "local", Local: storage.AttachmentLocal{State: storage.Ready, Locator: path}}
 	var bitmap *ui.Bitmap
 	v := ui.NewTester(func() {
-		image := a.galleryImage(att)
+		image := a.galleryImage(att, 480)
 		ui.Effect(func() { bitmap = image.Get() })
 	}, 400, 300)
 	v.Frame()
