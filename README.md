@@ -14,11 +14,11 @@ Windows、macOS、Linux 和 Android 的 GitHub Actions 构建与发布步骤见[
 
 ## Windows 本地构建
 
-安装 Go 1.27.3，在项目根目录打开 PowerShell，运行以下命令。
+安装 Go 1.27.3 和 [uv](https://docs.astral.sh/uv/)，在项目根目录打开 PowerShell，运行以下命令。
 
 ```powershell
 $env:CGO_ENABLED = '0'
-go tool mygo build -skip-installer -platform windows/amd64 -o build/dev
+uv run scripts/build-windows.py -skip-installer -platform windows/amd64 -o build/dev
 .\build\dev\windows-amd64\Localink.exe
 ```
 

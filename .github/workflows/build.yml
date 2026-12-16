@@ -34,9 +34,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Install NSIS
+      - name: Install NSIS and SVG renderer
         if: matrix.name == 'Windows'
-        run: sudo apt-get update && sudo apt-get install -y nsis
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis
+          python3 -m venv "$RUNNER_TEMP/icons"
+          "$RUNNER_TEMP/icons/bin/python" -m pip install resvg-py==0.5.0
       - name: Keep only user-facing notes in update manifests
         run: |
           awk '
@@ -54,7 +57,11 @@ jobs:
           PLATFORMS: ${{ matrix.platform }}
         run: |
           test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo 'Missing update signing key' >&2; exit 1; }
-          go tool mygo build -platform "$PLATFORMS" -o build -upload=${{ inputs.upload }}
+          builder=(go tool mygo build)
+          if [[ "$PLATFORMS" == windows/* ]]; then
+            builder=("$RUNNER_TEMP/icons/bin/python" scripts/build-windows.py)
+          fi
+          "${builder[@]}" -platform "$PLATFORMS" -o build -upload=${{ inputs.upload }}
           for target in $(echo "$PLATFORMS" | tr ',' ' ' | tr '/' '-'); do
             test -s "build/$target/update-$target.json"
           done
