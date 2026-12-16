@@ -14,16 +14,27 @@ func BindScrollQuiet(scroll *ui.ScrollState, quiet *ui.Signal[bool]) {
 	c := ui.Current()
 	lastY := ui.Untrack(scroll.Y)
 	var cancel func()
+	const delay = 160 * time.Millisecond
+	var until time.Time
+	var resume func()
+	resume = func() {
+		if remaining := until.Sub(c.Now()); remaining > 0 {
+			cancel = c.After(remaining, resume)
+			return
+		}
+		cancel = nil
+		quiet.Set(false)
+	}
 	ui.Watch(scroll.Y, func(y, _ float32) {
 		if math.Abs(float64(y-lastY)) <= .5 {
 			return
 		}
 		lastY = y
-		quiet.Set(true)
-		if cancel != nil {
-			cancel()
+		until = c.Now().Add(delay)
+		if cancel == nil {
+			quiet.Set(true)
+			cancel = c.After(delay, resume)
 		}
-		cancel = c.After(160*time.Millisecond, func() { quiet.Set(false) })
 	})
 	ui.OnCleanup(func() {
 		if cancel != nil {
@@ -31,6 +42,13 @@ func BindScrollQuiet(scroll *ui.ScrollState, quiet *ui.Signal[bool]) {
 			quiet.Set(false)
 		}
 	})
+}
+
+var ChatFollow = ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}
+
+// SameSnapshot is for feeds that publish a fresh slice on each load.
+func SameSnapshot[T any](a, b []T) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 var controlMotion = ui.Animate(&ui.Transition{

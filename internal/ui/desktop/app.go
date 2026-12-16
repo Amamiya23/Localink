@@ -58,7 +58,7 @@ type App struct {
 	stats            engine.StorageStats
 	devices          []device
 	nearby           []discovery.Advertisement
-	active           map[string]blob.ActiveTransfer
+	active           components.Transfers
 	failed           map[string]bool
 
 	page             string
@@ -84,6 +84,7 @@ type App struct {
 	clipboardWrite   func(transfer.Data) error
 	openPath         func(string) error
 	devicesRevision  uint64
+	devicesErr       error
 	settingsRevision uint64
 	settingsLoaded   uint64
 }
@@ -97,7 +98,7 @@ func New(e *engine.Engine) *App {
 		engine: e, ctx: ctx, cancel: cancel, symbol: symbol, trayID: "localink", canLaunchAtLogin: true,
 		run: func(fn func()) { go fn() }, post: func(fn func()) { mygo.RunOnMain(fn) },
 		feeds: make(map[string]*feedState), drafts: make(map[string]*draft),
-		active: make(map[string]blob.ActiveTransfer), failed: make(map[string]bool),
+		active: make(components.Transfers), failed: make(map[string]bool),
 		clipboardWrite: func(data transfer.Data) error { return mygo.Clipboard.Write(data) },
 		openPath:       mygo.Shell.OpenPath,
 	}
@@ -301,11 +302,8 @@ func (a *App) applyEvents(events []engine.Event) {
 		a.syncIncomingPair()
 	}
 	if progress {
-		a.active = make(map[string]blob.ActiveTransfer)
-		for _, tr := range a.engine.ActiveTransfers() {
-			a.active[tr.AttID] = tr
-		}
-		progress = a.page != settingsPage && a.feedHasTransfer(events)
+		changed := a.active.Sync(a.engine.ActiveTransfers())
+		progress = (changed || feed) && a.page != settingsPage && a.feedHasTransfer(events)
 	}
 	if safety {
 		const title = "部分文件未自动下载"

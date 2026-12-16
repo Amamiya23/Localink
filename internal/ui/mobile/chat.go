@@ -21,13 +21,15 @@ import (
 	"localink/internal/core/mobilebridge"
 	"localink/internal/core/photo"
 	"localink/internal/core/storage"
+	blob "localink/internal/core/transfer"
 	"localink/internal/ui/components"
 	"localink/internal/ui/theme"
 )
 
 func (a *App) chat(p theme.Palette) {
 	peer := a.peer
-	ui.Dynamic(func() {
+	type heading struct{ name, endpoint string }
+	ui.DynamicOn(func() heading {
 		a.revision.Get()
 		endpoint := ""
 		if !a.online[peer] {
@@ -36,7 +38,9 @@ func (a *App) chat(p theme.Palette) {
 				endpoint += " · 上次活跃 " + time.UnixMilli(seen).Format("01-02 15:04")
 			}
 		}
-		a.header(p, a.peerName(peer), endpoint, func() { a.navigate(a.returnTab) }, func() {
+		return heading{a.peerName(peer), endpoint}
+	}, func(h heading) {
+		a.header(p, h.name, h.endpoint, func() { a.navigate(a.returnTab) }, func() {
 			a.searchButton(p, "搜索此会话")
 			components.IconButton(p, components.More, 36, "更多设备操作", true, false, func() { a.deviceMenu(peer) }).Style(s.Radius(18))
 		})
@@ -47,10 +51,10 @@ func (a *App) chat(p theme.Palette) {
 }
 
 func (a *App) timeline(p theme.Palette) {
-	type state struct{ empty, error, chat, more bool }
+	type state struct{ empty, error, chat bool }
 	ui.DynamicOn(func() state {
 		a.revision.Get()
-		return state{len(a.feed) == 0, a.feedErr != nil, a.page == chatScreen && a.searched == "", a.feedMore}
+		return state{len(a.feed) == 0, a.feedErr != nil, a.page == chatScreen && a.searched == ""}
 	}, func(state) {
 		chat := a.page == chatScreen && a.searched == ""
 		if a.feedErr != nil {
@@ -77,26 +81,31 @@ func (a *App) timeline(p theme.Palette) {
 		}
 		container := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))
 		container.Children(func() {
-			if a.feedMore && chat {
-				a.loadMore(p, "加载更早的内容")
+			more := func() bool { a.revision.Get(); return a.feedMore }
+			if chat {
+				ui.Show(more, func() { a.loadMore(p, "加载更早的内容") })
 			}
 			scroll := a.scroll
 			quiet := ui.NewSignal(false)
 			components.BindScrollQuiet(scroll, quiet)
-			list := ui.List(func() []feedCard { a.revision.Get(); return a.feed }, func(card feedCard) string { return card.MsgID }, func(card feedCard, row ui.ListRow) {
+			items := ui.NewMemoFunc(func() []feedCard { a.revision.Get(); return a.feed }, components.SameSnapshot[feedCard])
+			c := ui.Current()
+			width := ui.NewMemo(func() float32 { return min(430, c.Size().Get().Width-32) })
+			list := ui.List(items, func(card feedCard) string { return card.MsgID }, func(card feedCard, row ui.ListRow) {
 				ui.Dynamic(func() {
-					a.card(p, card, chat, quiet)
+					a.card(p, card, chat, quiet, width.Get())
 				})
 				if a.page <= settingsScreen {
 					ui.Show(func() bool { a.revision.Get(); return row.Index() == len(a.feed)-1 }, func() {
-						if a.feedMore {
-							a.loadMore(p, "加载更多")
-						}
+						ui.Show(more, func() { a.loadMore(p, "加载更多") })
 						ui.Box().Style(s.Height(dockClearance))
 					})
 				}
 			})
 			a.list = list
+			if chat {
+				list.FollowEnd().FollowAnimation(components.ChatFollow)
+			}
 			list.Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
 			ui.Effect(func() {
 				a.revision.Get()
@@ -105,8 +114,8 @@ func (a *App) timeline(p theme.Palette) {
 					a.scrollTo = -1
 				}
 			})
-			if a.feedMore && !chat && a.page == chatScreen {
-				a.loadMore(p, "加载更多")
+			if !chat && a.page == chatScreen {
+				ui.Show(more, func() { a.loadMore(p, "加载更多") })
 			}
 		})
 	})
@@ -120,8 +129,7 @@ func (a *App) loadMore(p theme.Palette, label string) {
 	}).Style(s.AlignSelf(s.Center))
 }
 
-func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[bool]) {
-	c := ui.Current()
+func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[bool], width float32) {
 	local := card.OriginDeviceID == a.self
 	if a.engine != nil {
 		var unverified []string
@@ -140,8 +148,7 @@ func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[b
 			align, bg = s.End, p.BGHover
 		}
 	}
-	width := c.Size().Get().Width
-	width = max(0, min(430, width-32)-inset)
+	width = max(0, width-inset)
 	if chat && card.MsgType == storage.MessageMediaGroup && card.TextContent == "" && len(card.files) > 0 {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0), s.Align(align)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Gap(6), s.Align(align)).
@@ -254,9 +261,14 @@ func (a *App) messageText(p theme.Palette, card feedCard, quiet *ui.Signal[bool]
 }
 
 func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, delivered bool, quiet *ui.Signal[bool]) {
-	ui.Dynamic(func() {
+	type status struct {
+		active *ui.Signal[blob.ActiveTransfer]
+		failed bool
+	}
+	ui.DynamicOn(func() status {
 		a.revision.Get()
-		active, transferring := a.active[att.AttID]
+		return status{a.active[att.AttID], a.failed[att.AttID]}
+	}, func(st status) {
 		if !compact || att.Local.State != storage.StagingTemp {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 				icon, fg := components.File, p.TextPrimary
@@ -275,14 +287,10 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 				})
 			})
 		}
-		if transferring {
-			progress := float32(active.BytesDone) / float32(max(1, active.TotalBytes))
+		if active := st.active; active != nil {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Grow(1), s.Height(5), s.Radius(3), s.Background(p.BlueBG)).Draw(func(painter *ui.Painter, r ui.Rect) {
-					r.W *= min(1, progress)
-					painter.Fill(r, p.BlueText, 3)
-				})
-				theme.Technical(ui.Textf("%.0f%% · %s/s", progress*100, components.Size(active.SpeedBPS))).Style(s.FontSize(11))
+				components.TransferTrack(p, p.BlueBG, active).Style(s.Grow(1))
+				components.TransferLabel(active).Style(s.FontSize(11))
 				components.IconButton(p, components.Close, 30, "取消传输", false, false, func() {
 					a.engine.CancelTransfer(att.AttID)
 				})
@@ -292,7 +300,7 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 		switch att.Local.State {
 		case storage.RemoteOnly:
 			action := "下载"
-			if a.failed[att.AttID] {
+			if st.failed {
 				action = "重新下载"
 				ui.Text("下载失败").Style(s.FontSize(12), s.TextColor(p.RedText))
 			}

@@ -65,10 +65,7 @@ func (a *App) layout(p theme.Palette) {
 						a.filterControls(p, f)
 					})
 				})
-				ui.Dynamic(func() {
-					a.changed.Get()
-					a.timeline(p, a.feed())
-				})
+				a.bindTimeline(p)
 			})
 			ui.DynamicOn(func() string { a.changed.Get(); return a.page }, func(page string) {
 				if page != allPage && page != settingsPage {
@@ -334,11 +331,39 @@ func (a *App) filterControls(p theme.Palette, f *feedState) {
 	}).Style(style.When(f.quiet, style.Hover(style.Background(p.BGSurface), style.BorderColor(p.BorderSubtle))))
 }
 
+func (a *App) bindTimeline(p theme.Palette) {
+	// Keep the measured rows and scroll anchor across data and overlay updates.
+	type view struct {
+		feed          *feedState
+		scroll        *ui.ScrollState
+		emptyRevision uint64
+	}
+	ui.DynamicOn(func() view {
+		rev := a.changed.Get()
+		f := a.feed()
+		if a.search.query != "" {
+			if len(a.search.cards) > 0 && a.search.err == nil {
+				return view{feed: f, scroll: a.search.scroll}
+			}
+		} else if f.loaded && f.err == nil && len(f.cards) > 0 && (a.page != allPage || len(a.devices) > 0) {
+			return view{feed: f, scroll: f.scroll}
+		}
+		return view{feed: f, emptyRevision: rev}
+	}, func(v view) { a.timeline(p, v.feed) })
+}
+
 func (a *App) timeline(p theme.Palette, f *feedState) {
 	s := &a.search
 	cards, list, scroll, err := f.cards, &f.list, f.scroll, f.err
 	if s.query != "" {
 		cards, list, scroll, err = s.cards, &s.list, s.scroll, s.err
+	} else if a.page == allPage && a.devices == nil {
+		if a.devicesErr != nil {
+			a.empty(p, "读取设备失败", a.devicesErr.Error(), func() {
+				components.Button(p, "重试", false, false, a.refreshDevices)
+			})
+		}
+		return
 	}
 	switch {
 	case err != nil:
@@ -358,6 +383,9 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 		})
 		return
 	case s.query == "" && !f.loaded:
+		if a.page == allPage && f.cards == nil {
+			return
+		}
 		a.empty(p, "正在加载…", "", nil)
 		return
 	case len(cards) == 0 && a.page != allPage:
@@ -368,20 +396,32 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 		return
 	}
 	chat := a.page != allPage && s.query == ""
+	searching := s.query != ""
+	items := ui.NewMemoFunc(func() []card {
+		a.changed.Get()
+		if searching {
+			return s.cards
+		}
+		return f.cards
+	}, components.SameSnapshot[card])
+	hasMore := func() bool { a.changed.Get(); return f.more }
 	more := func() {
 		components.Button(p, "加载更早的内容", false, f.quiet.Get(), func() {
 			f.count += pageSize
 			f.list.HoldPlace()
 			a.refreshFeed("")
-		}).Disabled(f.loading)
+		}).Disabled(func() bool { a.changed.Get(); return f.loading })
 	}
 	layout := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
 	layout.Children(func() {
-		if chat && f.more {
+		moreRow := func() {
 			ui.Row().Style(style.Padding(4), style.Justify(style.Center)).Children(func() { ui.Dynamic(more) })
 		}
-		l := ui.List(cards, func(item card) string { return item.MsgID }, func(item card, row ui.ListRow) {
-			ui.Dynamic(func() { a.drawCard(p, f.quiet, item, chat, s.match) })
+		if chat {
+			ui.Show(hasMore, moreRow)
+		}
+		l := ui.List(items, func(item card) string { return item.MsgID }, func(item card, row ui.ListRow) {
+			a.cardRow(p, f.quiet, item, chat, s.match)
 		}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(5, 0)).Label("内容列表")
 		l.ScrollbarInsets(style.Pad(6, 4, 8, 0))
 		l.TrackScroll(scroll)
@@ -389,30 +429,43 @@ func (a *App) timeline(p theme.Palette, f *feedState) {
 		*list = l
 		ui.OnCleanup(func() { *list = nil })
 		if chat {
-			if f.target != "" {
-				if i := slices.IndexFunc(cards, func(item card) bool { return item.MsgID == f.target }); i >= 0 {
-					l.ScrollTo(i, style.Center)
+			lastID := ""
+			ui.Effect(func() {
+				a.changed.Get()
+				if len(f.cards) == 0 {
+					return
 				}
-			} else if f.follow {
-				l.ScrollToEnd()
-			}
-			f.target, f.follow = "", false
+				last := len(f.cards) - 1
+				if f.target != "" {
+					if i := slices.IndexFunc(f.cards, func(item card) bool { return item.MsgID == f.target }); i >= 0 {
+						l.ScrollTo(i, style.Center)
+					}
+				} else if f.follow {
+					if lastID != "" && lastID != f.cards[last].MsgID {
+						l.ScrollTo(last, style.End, components.ChatFollow)
+					} else {
+						l.ScrollToEnd()
+					}
+				}
+				lastID = f.cards[last].MsgID
+				f.target, f.follow = "", false
+			})
 		}
 		ui.Effect(func() {
 			scroll.Y()
 			scroll.MaxY()
 			first, last := l.Visible()
-			a.verifyViewport(cards, first, last, f)
+			a.verifyViewport(items.Get(), first, last, f)
 		})
-		if a.page == allPage && s.query == "" && f.more {
-			ui.Row().Style(style.Padding(4), style.Justify(style.Center)).Children(func() { ui.Dynamic(more) })
+		if a.page == allPage && !searching {
+			ui.Show(hasMore, moreRow)
 		}
 	})
 }
 
 func (a *App) empty(p theme.Palette, title, caption string, action func()) {
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(14)).Children(func() {
-		if a.symbol != nil && a.page == allPage && len(a.devices) == 0 && a.search.query == "" {
+		if a.symbol != nil && a.page == allPage && a.devices != nil && len(a.devices) == 0 && a.search.query == "" {
 			ui.Image(a.symbol).Fit(ui.Contain).Style(style.Width(72), style.Height(72))
 		}
 		ui.Text(title).Style(style.FontSize(16), style.FontWeight(600))

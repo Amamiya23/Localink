@@ -67,7 +67,7 @@ func TestSidebarUpdate(t *testing.T) {
 	if attempts != 2 || u.state != updateReady || restarts != 0 {
 		t.Fatal("expected explicit restart")
 	}
-	a.active["file"] = blob.ActiveTransfer{}
+	a.active["file"] = ui.NewSignal(blob.ActiveTransfer{})
 	click(t, v, "重启")
 	if restarts != 0 {
 		t.Fatal("interrupted a transfer")

@@ -98,7 +98,7 @@ const (
 	Danger
 )
 
-func StateBadge(p theme.Palette, state State, label string) {
+func StateBadge[V ui.StringValue](p theme.Palette, state State, label V) {
 	bg, fg := p.BGHover, p.TextSecondary
 	switch state {
 	case Ready:

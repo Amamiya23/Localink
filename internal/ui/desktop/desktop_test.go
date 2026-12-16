@@ -206,9 +206,59 @@ func TestFeedViewportAndWheelHover(t *testing.T) {
 	if f.scroll.Y() == 0 || !f.quiet.Peek() {
 		t.Fatalf("wheel should suppress hover, scroll Y=%v", f.scroll.Y())
 	}
-	v.Advance(200 * time.Millisecond)
+	// A second wheel movement must extend the quiet period past the first timer.
+	v.Advance(100 * time.Millisecond)
+	v.Scroll(ui.Point{X: 600, Y: 340}, 0, 100)
+	v.Advance(85 * time.Millisecond)
+	if !f.quiet.Peek() {
+		t.Fatal("hover resumed during continued scrolling")
+	}
+	v.Advance(115 * time.Millisecond)
 	if f.quiet.Peek() {
 		t.Fatal("hover stayed disabled after scrolling stopped")
+	}
+	// An unrelated refresh used to discard measured rows and scroll position.
+	list, y := f.list, f.scroll.Y()
+	a.invalidate()
+	v.Frame()
+	if f.list != list || f.scroll.Y() != y {
+		t.Fatal("unrelated refresh disturbed the timeline")
+	}
+}
+
+func TestChatReadingPosition(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.navigate(peer, "")
+	f := a.feed()
+	add := func() {
+		id := fmt.Sprint(len(f.cards))
+		f.cards = append(f.cards, card{Message: storage.Message{MsgID: id, OriginDeviceID: peer, MsgType: storage.MessageText, TextContent: id}})
+	}
+	for range 40 {
+		add()
+	}
+	f.follow = true
+	v := ui.NewTester(a.view, 960, 700)
+	add()
+	f.follow = f.list.AtEnd()
+	a.invalidate()
+	v.Frame()
+	v.Advance(350 * time.Millisecond)
+	if !f.list.AtEnd() {
+		t.Fatalf("did not follow incoming message: %v/%v", f.scroll.Y(), f.scroll.MaxY())
+	}
+	// Refreshing a scrolled chat used to replace the measured list.
+	v.Scroll(ui.Point{X: 600, Y: 340}, 0, -350)
+	v.Advance(250 * time.Millisecond)
+	first, _ := f.list.Visible()
+	add()
+	f.follow = f.list.AtEnd()
+	a.invalidate()
+	v.Frame()
+	v.Advance(350 * time.Millisecond)
+	if now, _ := f.list.Visible(); now != first || f.list.AtEnd() {
+		t.Fatalf("incoming message moved the reader from %d to %d", first, now)
 	}
 }
 
@@ -227,6 +277,35 @@ func TestShortChatMessageKeepsHeaderOnOneLine(t *testing.T) {
 	moreButton := mustVisible(t, v, "内容操作")
 	if timestamp.H > 22 || timestamp.X+timestamp.W > copyButton.X || copyButton.X+copyButton.W > moreButton.X {
 		t.Fatalf("message header is cramped: time=%+v copy=%+v menu=%+v", timestamp, copyButton, moreButton)
+	}
+}
+
+func TestStartupWaitsForDevices(t *testing.T) {
+	left, _, peer := testPair(t)
+	for _, devicesFirst := range []bool{false, true} {
+		a := New(left)
+		t.Cleanup(a.Close)
+		a.run = func(fn func()) { fn() }
+		a.post = func(fn func()) { fn() }
+		v := ui.NewTester(a.view, 960, 700)
+		// Either startup query can finish first, even on an already paired install.
+		check := func() {
+			v.Frame()
+			if v.HasText("在另一台设备上也打开 Localink") || v.HasText("添加第一台设备") || v.HasText("正在加载…") {
+				t.Fatalf("transient startup prompt: %v", v.Texts())
+			}
+		}
+		check()
+		first, second := a.refreshDevices, func() { a.refreshFeed("") }
+		if !devicesFirst {
+			first, second = second, first
+		}
+		first()
+		check()
+		second()
+		check()
+		has(t, v, a.device(peer).DisplayName)
+		has(t, v, "暂无内容")
 	}
 }
 
@@ -463,12 +542,24 @@ func TestAttachmentsDragTransferActionsAndLightbox(t *testing.T) {
 	v.MoveTo(ui.Point{X: x + 35, Y: y})
 	v.Release(ui.Point{X: x + 35, Y: y})
 	has(t, v, "请先下载到本地后再拖出")
-	a.active[att.AttID] = blob.ActiveTransfer{AttID: att.AttID, BytesDone: 1024, TotalBytes: 2048, SpeedBPS: 1024}
+	tr := blob.ActiveTransfer{AttID: att.AttID, BytesDone: 1024, TotalBytes: 2048, SpeedBPS: 1024}
+	a.active.Sync([]blob.ActiveTransfer{tr})
 	a.invalidate()
 	v.Frame()
 	mustVisible(t, v, "取消传输")
 	has(t, v, "50%")
 	has(t, v, "1.0 KiB / 2.0 KiB · 1.0 KiB/s · —")
+	// Byte updates used to remount the list and interrupt interaction.
+	list := f.list
+	tr.BytesDone = 1536
+	if a.active.Sync([]blob.ActiveTransfer{tr}) {
+		t.Fatal("byte update requested a list rebuild")
+	}
+	v.Frame()
+	has(t, v, "75%")
+	if f.list != list {
+		t.Fatal("progress replaced the list")
+	}
 	if v.HasText("暂停") {
 		t.Fatal("transfer actions offered pause")
 	}

@@ -58,11 +58,10 @@ func (a *App) content(p theme.Palette) {
 	}, func(blurred bool) { a.modalBlur = blurred })
 	root.Children(func() {
 		type route struct {
-			page   screen
-			peer   string
-			search bool
+			page screen
+			peer string
 		}
-		ui.DynamicOn(func() route { a.revision.Get(); return route{a.page, a.peer, a.searchOpen} }, func(route) {
+		ui.DynamicOn(func() route { a.revision.Get(); return route{a.page, a.peer} }, func(route) {
 			switch a.page {
 			case devicesScreen:
 				a.header(p, "设备", "", nil, func() {
@@ -130,9 +129,9 @@ func tabBody(body func()) {
 func (a *App) header(p theme.Palette, title, subtitle string, back func(), actions func()) {
 	ui.Row().Key("header").Style(s.Height(54), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if back != nil {
-			if !a.searchOpen {
+			ui.Show(func() bool { a.revision.Get(); return !a.searchOpen }, func() {
 				ui.Shortcut(0, ui.KeyBack, back)
-			}
+			})
 			components.IconButton(p, components.Back, 40, "返回", false, false, back).Style(s.Radius(20))
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
@@ -161,14 +160,18 @@ func (a *App) searchButton(p theme.Palette, label string) {
 }
 
 func (a *App) searchField(p theme.Palette) {
-	if !a.searchOpen {
-		return
-	}
+	ui.Show(func() bool { a.revision.Get(); return a.searchOpen }, func() { a.searchInput(p) })
+}
+
+func (a *App) searchInput(p theme.Palette) {
 	closeSearch := func() {
+		searched := a.searched != ""
 		a.clearSearch()
-		a.feedSeq++
-		a.feed, a.feedErr = nil, nil
-		a.refreshFeed()
+		if searched {
+			a.feedSeq++
+			a.feed, a.feedErr = nil, nil
+			a.refreshFeed()
+		}
 		a.invalidate()
 	}
 	ui.Shortcut(0, ui.KeyBack, closeSearch)
@@ -251,6 +254,15 @@ func (a *App) dock(p theme.Palette) {
 
 func (a *App) devices(p theme.Palette) {
 	if len(a.conversations) == 0 {
+		if a.devicesLoaded == 0 {
+			return
+		}
+		if a.deviceInfo == nil {
+			a.empty(p, "读取设备失败", false, func() {
+				components.Button(p, "重试", false, false, a.refreshDevices)
+			})
+			return
+		}
 		a.empty(p, "在另一台设备上也打开 Localink", true, func() {
 			components.Button(p, "添加第一台设备", true, false, a.openAdd).Style(s.Radius(20)).Style(s.Height(42))
 		})

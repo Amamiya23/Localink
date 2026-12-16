@@ -18,10 +18,41 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) drawCard(p theme.Palette, quiet *ui.Signal[bool], item card, chat bool, highlight *regexp.Regexp) {
+func (a *App) cardRow(p theme.Palette, quiet *ui.Signal[bool], item card, chat bool, highlight *regexp.Regexp) {
 	local := item.OriginDeviceID == a.identity.DeviceID
 	file := item.MsgType != storage.MessageMediaGroup && len(item.files) > 0 && item.TextContent == ""
-	width := bubbleWidth(item, chat, local, file)
+	width := ui.NewMemo(func() float32 { return bubbleWidth(item, chat, local, file) })
+	type source struct {
+		name   string
+		online bool
+	}
+	peer := ui.NewMemo(func() source {
+		a.changed.Get()
+		return source{a.sourceName(item), a.device(item.OriginDeviceID).online}
+	})
+	type state struct {
+		local  storage.AttachmentLocal
+		active *ui.Signal[blob.ActiveTransfer]
+		failed bool
+	}
+	var files []*ui.Memo[state]
+	for i := range item.files {
+		files = append(files, ui.NewMemo(func() state {
+			a.changed.Get()
+			att := item.files[i]
+			return state{att.Local, a.active[att.AttID], a.failed[att.AttID]}
+		}))
+	}
+	ui.Dynamic(func() {
+		peer.Get()
+		for _, file := range files {
+			file.Get()
+		}
+		a.drawCard(p, quiet, item, chat, local, file, width.Get(), highlight)
+	})
+}
+
+func (a *App) drawCard(p theme.Palette, quiet *ui.Signal[bool], item card, chat, local, file bool, width float32, highlight *regexp.Regexp) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, contentInset)).Children(func() {
 		bg := p.BGSurface
 		if chat && local {
@@ -300,7 +331,9 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 					}
 					highlighted(p, att.FileName, match).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.BodySize), s.FontWeight(600), s.TextColor(fg))
 					if transferring {
-						components.StateBadge(p, components.Transfer, fmt.Sprintf("%.0f%%", percent(active)*100))
+						components.StateBadge(p, components.Transfer, func() string {
+							return fmt.Sprintf("%.0f%%", components.TransferFraction(active.Get())*100)
+						})
 					} else {
 						switch att.Local.State {
 						case storage.Ready:
@@ -312,10 +345,7 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 						}
 					}
 				})
-				parts := []string{components.Size(att.FileSize)}
-				if transferring {
-					parts = []string{components.Size(active.BytesDone) + " / " + components.Size(active.TotalBytes), components.Size(active.SpeedBPS) + "/s"}
-				}
+				var parts []string
 				if !chat {
 					if name := a.sourceName(item); name != "" {
 						parts = append(parts, name)
@@ -331,7 +361,14 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 				default:
 					parts = append(parts, formatTime(item.CreatedAt))
 				}
-				theme.Technical(ui.Text(strings.Join(parts, " · "))).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
+				suffix := " · " + strings.Join(parts, " · ")
+				theme.Technical(ui.Text(func() string {
+					if !transferring {
+						return components.Size(att.FileSize) + suffix
+					}
+					tr := active.Get()
+					return components.Size(tr.BytesDone) + " / " + components.Size(tr.TotalBytes) + " · " + components.Size(tr.SpeedBPS) + "/s" + suffix
+				})).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.MetadataSize), s.TextColor(p.TextSecondary))
 			})
 			switch {
 			case transferring:
@@ -350,7 +387,7 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 		})
 		switch {
 		case transferring:
-			progressTrack(p, percent(active))
+			components.TransferTrack(p, p.BGHover, active).Style(s.Width(s.Fill))
 		case att.Local.State == storage.RemoteOnly:
 			a.attachmentState(p, quiet, item, att)
 		case att.Local.State == storage.StagingTemp:
@@ -386,20 +423,6 @@ func fileIcon(p theme.Palette, att storage.Attachment, compact bool, size float3
 		Children(func() { components.Icon(icon, 18, fg) })
 }
 
-func percent(active blob.ActiveTransfer) float64 {
-	if active.TotalBytes <= 0 {
-		return 0
-	}
-	return min(1, max(0, float64(active.BytesDone)/float64(active.TotalBytes)))
-}
-
-func progressTrack(p theme.Palette, progress float64) {
-	ui.Box().Style(s.Width(s.Fill), s.Height(5), s.Radius(3), s.Background(p.BGHover)).Draw(func(painter *ui.Painter, r ui.Rect) {
-		r.W *= float32(progress)
-		painter.Fill(r, p.BlueText, 3)
-	}).Label("传输进度")
-}
-
 func (a *App) modifiedAction(p theme.Palette, quiet bool, item card, att storage.Attachment) ui.Element {
 	label, action := "下载最新版", func() { a.pull(att) }
 	if item.OriginDeviceID == a.identity.DeviceID && att.Local.Locator != "" {
@@ -416,10 +439,9 @@ func (a *App) modifiedAction(p theme.Palette, quiet bool, item card, att storage
 
 func (a *App) attachmentState(p theme.Palette, quiet bool, item card, att storage.Attachment) {
 	if active, ok := a.active[att.AttID]; ok {
-		progress := percent(active)
 		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { progressTrack(p, progress) })
-			theme.Technical(ui.Textf("%.0f%% · %s/s", progress*100, components.Size(active.SpeedBPS))).
+			components.TransferTrack(p, p.BGHover, active).Style(s.Grow(1), s.MinWidth(0))
+			components.TransferLabel(active).
 				Style(s.NoShrink(true), s.FontSize(theme.MetadataSize), s.TextColor(p.BlueText))
 			components.IconButton(p, components.Close, 28, "取消传输", true, quiet, func() { a.engine.CancelTransfer(att.AttID) })
 		})

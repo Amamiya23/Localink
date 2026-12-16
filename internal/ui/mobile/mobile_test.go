@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"localink/internal/core/mobilebridge"
 	"localink/internal/core/pairing"
 	"localink/internal/core/storage"
+	blob "localink/internal/core/transfer"
 )
 
 func mobileTestApp(t *testing.T, dataDir string) *App {
@@ -94,6 +96,12 @@ func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
 	v := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{Now: time.Now()})
 	visible(t, v, "底部分体 Dock")
+	// The first frame used to show pairing before the device query finished.
+	if v.HasText("添加第一台设备") || v.HasText("在另一台设备上也打开 Localink") {
+		t.Fatal("pairing shown before device load")
+	}
+	a.refreshDevices()
+	v.Frame()
 	click(t, v, "添加第一台设备")
 	visible(t, v, "扫码框")
 	if _, ok := v.Find("快速发送"); ok {
@@ -147,6 +155,73 @@ func TestMobileNavigationSheetsAndIdle(t *testing.T) {
 	v.Advance(2 * time.Second)
 	if after := v.Stats(); after.Made != before.Made || after.Frames > before.Frames+1 {
 		t.Fatalf("idle mobile view built %d nodes in %d frames", after.Made-before.Made, after.Frames-before.Frames)
+	}
+}
+
+func TestMobileChatReadingPosition(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	a.page, a.peer = chatScreen, "work"
+	add := func() {
+		id := strconv.Itoa(len(a.feed))
+		a.feed = append(a.feed, feedCard{Message: storage.Message{MsgID: id, MsgType: storage.MessageText, TextContent: id, OriginDeviceID: "work"}})
+	}
+	for range 40 {
+		add()
+	}
+	v := ui.NewTester(a.view, 360, 740)
+	add()
+	a.invalidate()
+	v.Frame()
+	v.Advance(350 * time.Millisecond)
+	if !a.list.AtEnd() {
+		t.Fatal("new message not visible at the end of chat")
+	}
+	// Automatic following must stop when the reader scrolls back.
+	v.Scroll(ui.Point{X: 180, Y: 340}, 0, -350)
+	v.Advance(250 * time.Millisecond)
+	first, _ := a.list.Visible()
+	add()
+	a.invalidate()
+	v.Frame()
+	v.Advance(350 * time.Millisecond)
+	if now, _ := a.list.Visible(); now != first || a.list.AtEnd() {
+		t.Fatalf("incoming message moved the reader from %d to %d", first, now)
+	}
+	// Toggling an empty search used to remount the chat at the latest message.
+	list := a.list
+	click(t, v, "搜索此会话")
+	click(t, v, "关闭搜索")
+	if now, _ := a.list.Visible(); a.list != list || now != first {
+		t.Fatalf("empty search moved the reader from %d to %d", first, now)
+	}
+}
+
+func TestMobileTimelineUpdates(t *testing.T) {
+	a := New(nil)
+	t.Cleanup(a.Close)
+	a.page, a.peer, a.feedMore = chatScreen, "work", true
+	a.feed = []feedCard{{Message: storage.Message{MsgID: "file", MsgType: storage.MessageFile, OriginDeviceID: "work"},
+		files: []storage.Attachment{{AttID: "video", FileName: "demo.mov", Local: storage.AttachmentLocal{State: storage.RemoteOnly}}}}}
+	tr := blob.ActiveTransfer{AttID: "video", BytesDone: 1, TotalBytes: 4, SpeedBPS: 1024}
+	a.active.Sync([]blob.ActiveTransfer{tr})
+	v := ui.NewTester(a.view, 360, 740)
+	list := a.list
+	visible(t, v, "25% · 1.0 KiB/s")
+	tr.BytesDone = 3
+	a.active.Sync([]blob.ActiveTransfer{tr})
+	v.Frame()
+	visible(t, v, "75% · 1.0 KiB/s")
+	// Finishing pagination used to replace the list holding the reading position.
+	click(t, v, "加载更早的内容")
+	a.feedMore = false
+	a.feed = append([]feedCard{{Message: storage.Message{MsgID: "older", MsgType: storage.MessageText, TextContent: "较早消息"}}}, a.feed...)
+	a.invalidate()
+	v.Frame()
+	v.Advance(200 * time.Millisecond)
+	visible(t, v, "较早消息")
+	if list != a.list || v.HasText("加载更早的内容") {
+		t.Fatal("pagination replaced the list or kept the load action")
 	}
 }
 

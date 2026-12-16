@@ -102,15 +102,28 @@ func (a *App) device(id string) device {
 func (a *App) refreshDevices() {
 	a.devicesRevision++
 	revision := a.devicesRevision
+	fail := func(label string, err error) {
+		a.main(func() {
+			if revision != a.devicesRevision {
+				return
+			}
+			if a.devices == nil {
+				a.devicesErr = err
+				a.invalidate()
+				return
+			}
+			a.fail(label, err)
+		})
+	}
 	a.run(func() {
 		devices, err := a.engine.ListTrustedDevices(a.ctx)
 		if err != nil {
-			a.main(func() { a.fail("读取设备", err) })
+			fail("读取设备", err)
 			return
 		}
 		conversations, err := a.engine.ListConversations(a.ctx)
 		if err != nil {
-			a.main(func() { a.fail("读取会话", err) })
+			fail("读取会话", err)
 			return
 		}
 		unread := make(map[string]int64, len(conversations))
@@ -125,7 +138,8 @@ func (a *App) refreshDevices() {
 			if revision != a.devicesRevision {
 				return
 			}
-			a.devices = results
+			// A non-nil, empty snapshot confirms this is the first run.
+			a.devices, a.devicesErr = results, nil
 			if a.tray != nil {
 				a.tray.SetMenu(a.trayMenu())
 			}

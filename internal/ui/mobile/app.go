@@ -22,7 +22,6 @@ import (
 	"localink/internal/core/mobilebridge"
 	"localink/internal/core/pairing"
 	"localink/internal/core/storage"
-	blob "localink/internal/core/transfer"
 	"localink/internal/ui/components"
 )
 
@@ -59,7 +58,7 @@ type App struct {
 	conversations   []storage.ConversationSummary
 	deviceInfo      map[string]storage.Device
 	online          map[string]bool
-	active          map[string]blob.ActiveTransfer
+	active          components.Transfers
 	failed          map[string]bool
 	previews        map[string]string
 	nearby          []discovery.Advertisement
@@ -181,7 +180,11 @@ func (a *App) Open(_ string) {
 					}
 				}
 			dispatch:
-				a.post(func() { a.onEvents(batch) })
+				a.dispatch(func() {
+					if a.ctx.Err() == nil {
+						a.onEvents(batch)
+					}
+				})
 			}
 		}
 	}()
@@ -281,12 +284,10 @@ func (a *App) onEvents(events []engine.Event) {
 	if feed {
 		a.refreshFeed()
 	}
-	if progress {
-		a.active = make(map[string]blob.ActiveTransfer)
-		for _, transfer := range a.engine.ActiveTransfers() {
-			a.active[transfer.AttID] = transfer
-		}
+	if progress && !a.active.Sync(a.engine.ActiveTransfers()) && !devices && !feed && !settings && !pair {
+		return
 	}
+	a.invalidate()
 }
 
 func setting[T any](a *App, key string) T {
@@ -309,14 +310,28 @@ func (a *App) refreshDevices() {
 	a.port = e.Port()
 	a.deviceSeq++
 	revision := a.deviceSeq
-	a.work("读取设备", func() error {
+	fail := func(err error) {
+		a.post(func() {
+			if revision != a.deviceSeq {
+				return
+			}
+			if a.deviceInfo == nil {
+				a.devicesLoaded = revision
+				return
+			}
+			a.toast.Show("读取设备：" + err.Error())
+		})
+	}
+	a.run(func() {
 		conversations, err := e.ListConversations(a.ctx)
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		devices, err := e.ListTrustedDevices(a.ctx)
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		info, online := make(map[string]storage.Device), make(map[string]bool)
 		previews := make(map[string]string)
@@ -342,7 +357,6 @@ func (a *App) refreshDevices() {
 				}
 			}
 		})
-		return nil
 	})
 }
 
