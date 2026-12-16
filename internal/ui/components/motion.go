@@ -87,12 +87,12 @@ func Switch(p theme.Palette, key, label string, on *ui.Signal[bool]) ui.Element 
 	return ui.SwitchBase(on).Key(key).Label("切换"+label).Group().FocusRingColor(p.BlueFocus).
 		Style(s.Width(44), s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(10), s.Disabled(s.Opacity(.48))).
 		Children(func() {
-			ui.Row().Style(s.Width(38), s.Height(22), s.Padding(2), s.Radius(11),
+			ui.Row().Style(s.Width(36), s.Height(20), s.Padding(3), s.Radius(10),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Oklab: true}, Colors: true}),
 				s.Background(p.SwitchOff), s.GroupHover(s.Background(p.SwitchOffHover)),
-				s.When(on, s.Background(p.GreenSolid), s.GroupHover(s.Background(p.GreenHover)))).Children(func() {
-				ui.Box().Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.Paper)),
-					s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}), thumbMotion, s.When(on, s.X(16)), s.GroupPressed(s.Scale(.94)))
+				s.When(on, s.Background(p.Accent), s.GroupHover(s.Background(p.AccentHover)))).Children(func() {
+				ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.AccentFG)),
+					thumbMotion, s.When(on, s.X(16)), s.GroupPressed(s.Scale(.94)))
 			})
 		})
 }
