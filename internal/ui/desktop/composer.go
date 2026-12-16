@@ -89,7 +89,7 @@ func (a *App) composer(p theme.Palette) {
 								d.text = ""
 								value.Set("")
 							}
-						}).Style(s.Width(53), s.Radius(7)).Disabled(func() bool {
+						}).Style(s.Width(53)).Disabled(func() bool {
 							return field.Composing() || d.sending || (strings.TrimSpace(value.Get()) == "" && count == 0)
 						})
 					})

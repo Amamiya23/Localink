@@ -375,14 +375,14 @@ func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attac
 				components.IconButton(p, components.Close, 28, "取消传输", true, quiet,
 					func() { a.engine.CancelTransfer(att.AttID) })
 			case ready:
-				components.Button(p, "打开", true, quiet, func() { a.openFile(att) }).Style(s.MinWidth(52), s.Radius(7))
+				components.Button(p, "打开", true, quiet, func() { a.openFile(att) }).Style(s.MinWidth(52))
 				components.IconButton(p, components.Folder, 32, "打开所在文件夹", true, quiet, func() {
 					a.fail("打开所在文件夹", a.openPath(filepath.Dir(att.Local.Locator)))
 				})
 			case modified:
-				a.modifiedAction(p, quiet, item, att).Style(s.Radius(7))
+				a.modifiedAction(p, quiet, item, att)
 			case missing:
-				components.Button(p, "重新关联", false, quiet, func() { a.relink(att) }).Style(s.Radius(7))
+				components.Button(p, "重新关联", false, quiet, func() { a.relink(att) })
 			}
 		})
 		switch {

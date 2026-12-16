@@ -381,7 +381,7 @@ func (a *App) pairCodeControls(p theme.Palette, v *pairingView, seconds *ui.Sign
 			if v.operation != nil && v.operation.name == "" {
 				label = "配对中…"
 			}
-			components.Button(p, label, true, false, a.connect).Style(s.Height(34), s.Radius(7)).
+			components.Button(p, label, true, false, a.connect).Style(s.Height(34)).
 				Disabled(func() bool { return v.operation != nil || strings.TrimSpace(input.Get()) == "" })
 		})
 		if v.manualOpen {
@@ -486,7 +486,7 @@ func (a *App) nearbyList(p theme.Palette, v *pairingView) {
 						})
 					})
 					components.Button(p, "配对", true, false, func() { a.requestPair(ad) }).
-						Label("配对 " + ad.DisplayName).Style(s.Radius(7)).Disabled(v.operation != nil)
+						Label("配对 " + ad.DisplayName).Disabled(v.operation != nil)
 				})
 			}
 			if count == 0 {

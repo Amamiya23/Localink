@@ -68,6 +68,60 @@ func testPair(t *testing.T) (*engine.Engine, *engine.Engine, string) {
 	return left, right, device.DeviceID
 }
 
+// Text arrives without a file transfer, so transfer completion alone never notified the recipient.
+func TestIncomingTextNotification(t *testing.T) {
+	sender, receiver, peer := testPair(t)
+	a := testApp(t, receiver)
+	var shown []mygo.NotificationOptions
+	a.showNotification = func(n mygo.NotificationOptions) error {
+		shown = append(shown, n)
+		return nil
+	}
+	events, unsubscribe := receiver.Subscribe()
+	defer unsubscribe()
+	text := strings.Repeat("分享", 50)
+	msg, err := sender.SendText(t.Context(), peer, text+"链接")
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeout := time.After(8 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != engine.EventMessages || ev.MsgID != msg.MsgID {
+				continue
+			}
+			a.applyEvents([]engine.Event{ev, {Type: engine.EventMessages, PeerID: ev.PeerID},
+				{Type: engine.EventMessages, PeerID: ev.PeerID, MsgID: "outgoing"}})
+			if len(shown) != 1 || shown[0].Body != text+"…" {
+				t.Fatalf("unexpected notifications: %+v", shown)
+			}
+			return
+		case <-timeout:
+			t.Fatal("timed out waiting for incoming text")
+		}
+	}
+}
+
+func TestReceiveNotification(t *testing.T) {
+	a := testApp(t, testEngine(t, "desktop"))
+	var shown []mygo.NotificationOptions
+	a.showNotification = func(n mygo.NotificationOptions) error {
+		shown = append(shown, n)
+		return nil
+	}
+	// Skipping an automatic download also ends the transfer without an error.
+	a.applyEvents([]engine.Event{
+		{Type: engine.EventTransferDone, AttID: "skip", Transfer: blob.ActiveTransfer{Direction: blob.Receive}},
+		{Type: engine.EventTransferDone, AttID: "send", Transfer: blob.ActiveTransfer{Direction: blob.Send}},
+		{Type: engine.EventTransferDone, AttID: "fail", Transfer: blob.ActiveTransfer{Direction: blob.Receive}, Err: os.ErrPermission},
+		{Type: engine.EventTransferDone, AttID: "photo", Transfer: blob.ActiveTransfer{Direction: blob.Receive, Received: true, FileName: "photo.jpg"}},
+	})
+	if len(shown) != 1 || shown[0].Body != "photo.jpg" {
+		t.Fatalf("unexpected notifications: %+v", shown)
+	}
+}
+
 func testApp(t *testing.T, e *engine.Engine) *App {
 	t.Helper()
 	a := New(e)

@@ -289,7 +289,11 @@ func TestPullSafetyValveAndControlDigestFallback(t *testing.T) {
 	opts.FreeSpace = func(string) (uint64, error) { return 1, nil }
 	report, results, ack := make(chan string, 1), make(chan error, 2), make(chan protocol.PayloadAck, 1)
 	opts.OnSafetyValve = func(id string) { report <- id }
-	opts.OnResult = func(_ ActiveTransfer, err error) { results <- err }
+	received := make(chan bool, 2)
+	opts.OnResult = func(tr ActiveTransfer, err error) {
+		received <- tr.Received
+		results <- err
+	}
 	opts.Control = func(_ context.Context, peer, kind string, data any) error {
 		if peer == f.sender.DeviceID && kind == protocol.PAYLOADACKED {
 			ack <- data.(protocol.PayloadAck)
@@ -313,7 +317,7 @@ func TestPullSafetyValveAndControlDigestFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, err := f.receiveDB.GetAttachment(f.ctx, a.AttID)
-	if err != nil || stored.Local.State != storage.RemoteOnly || stored.Local.PauseReason != SafetyValve || requests.Load() != 0 {
+	if <-received || err != nil || stored.Local.State != storage.RemoteOnly || stored.Local.PauseReason != SafetyValve || requests.Load() != 0 {
 		t.Fatalf("automatic safety skip: %+v, requests=%d, err=%v", stored.Local, requests.Load(), err)
 	}
 	if err := m.Queue(f.ctx, f.sender.DeviceID, a.AttID, true); err != nil {
@@ -323,7 +327,7 @@ func TestPullSafetyValveAndControlDigestFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, err = f.receiveDB.GetAttachment(f.ctx, a.AttID)
-	if err != nil || stored.Local.State != storage.Ready || stored.Local.PauseReason != "" || stored.FullBlake3 != digest || stored.Local.FileID == "" {
+	if !<-received || err != nil || stored.Local.State != storage.Ready || stored.Local.PauseReason != "" || stored.FullBlake3 != digest || stored.Local.FileID == "" {
 		t.Fatalf("manual download with fallback digest: %+v, %v", stored, err)
 	}
 	select {

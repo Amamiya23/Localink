@@ -35,6 +35,7 @@ type ActiveTransfer struct {
 	Direction, FileName                    string
 	BytesDone, TotalBytes, SpeedBPS        int64
 	StartedAt                              time.Time
+	Received                               bool // Verified and saved, unlike a skipped or paused pull.
 }
 
 type Policy struct {

@@ -20,6 +20,7 @@ const (
 )
 
 type Palette struct {
+	Touch                                                            bool
 	BGSettings                                                       s.Color
 	BGApp, BGSidebar, BGSurface, BGHover, BGActive                   s.Color
 	BorderSubtle, BorderStrong                                       s.Color

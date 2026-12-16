@@ -157,7 +157,7 @@ func (a *App) storagePanel(p theme.Palette) {
 				values := usage()
 				return "本地占用 " + components.Size(values[0]+values[1]+values[2])
 			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(15), s.FontWeight(500), s.TextColor(p.TextPrimary))
-			ui.ButtonBase().Label("清除缓存").FocusRingColor(p.BlueFocus).Style(s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Pressed(s.Opacity(.65))).OnClick(func() {
+			components.Button(p, "清除缓存", false, false, func() {
 				if a.engine == nil {
 					return
 				}
@@ -172,7 +172,7 @@ func (a *App) storagePanel(p theme.Palette) {
 					}
 					return err
 				})
-			}).Children(func() { ui.Text("清除缓存").Style(s.FontSize(14), s.TextColor(p.GreenText)) })
+			})
 		})
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Align(s.Stretch)).Children(func() {
 			ui.DynamicOn(usage, func(values [3]int64) { components.StorageBreakdown(p, values) })

@@ -122,8 +122,8 @@ func (a *App) toggle(p theme.Palette, key, label string) ui.Element {
 	return touchRow(e, p, label, func() {
 		ui.Row().Style(s.NoShrink(true), s.Width(48), s.Height(28), s.Padding(2), s.Radius(14),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Oklab: true}, Colors: true}),
-			s.Background(p.SwitchOff), s.When(on, s.Background(p.GreenSolid))).Children(func() {
-			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.Paper)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}),
+			s.Background(p.SwitchOff), s.When(on, s.Background(p.Accent))).Children(func() {
+			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(p.SwitchThumbOff), s.When(on, s.Background(p.AccentFG)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: p.Shadow}),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: .14}}, Pose: true}), s.When(on, s.X(20)), s.GroupPressed(s.Scale(.94)))
 		})
 	})

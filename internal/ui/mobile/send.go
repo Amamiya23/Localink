@@ -26,9 +26,8 @@ func (a *App) composer(p theme.Palette, peer string) {
 		draft = ui.NewSignal("")
 		a.drafts[peer] = draft
 	}
-	ui.Row().Key(peer).Style(s.Height(54), s.NoShrink(true), s.Padding(5, 7, 5, 9), s.Gap(7), s.Radius(27), s.Align(s.Center), components.FieldFrame(p)).Children(func() {
-		components.Button(p, "粘贴", false, false, func() { a.paste(peer, draft) }).
-			Style(s.Height(34), s.Radius(17), s.NoShrink(true))
+	ui.Row().Key(peer).Style(s.Height(56), s.NoShrink(true), s.Padding(5, 7), s.Gap(7), s.Radius(15), s.Align(s.Center), components.FieldFrame(p)).Children(func() {
+		components.Button(p, "粘贴", false, false, func() { a.paste(peer, draft) })
 		send := func() { a.sendText(peer, draft, false) }
 		input := ui.TextInput(draft)
 		input.
@@ -150,7 +149,7 @@ func (a *App) sheetContent(p theme.Palette) {
 			send := func() { a.sendText(peer, a.quickText, true) }
 			ui.TextInput(a.quickText).
 				Placeholder("输入文本或链接…").OnSubmit(send).Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Height(40), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).Label("快捷文本").Lang("zh-CN")
-			components.Button(p, "发送", true, false, send).Style(s.Radius(18)).
+			components.Button(p, "发送", true, false, send).
 				Disabled(func() bool { return peer == "" || strings.TrimSpace(a.quickText.Get()) == "" })
 		})
 		if len(a.pendingShares) != 0 {

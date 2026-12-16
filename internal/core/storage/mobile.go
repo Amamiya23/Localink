@@ -20,9 +20,9 @@ func (d *DB) StagingEntries(ctx context.Context) ([]StagingEntry, error) {
 			intValue(row[3]), intValue(row[4]), intValue(row[5]) != 0}
 	}, `SELECT a.att_id, a.msg_id, a.local_locator, a.file_size, m.created_at, NOT EXISTS (
 		SELECT 1 FROM delivery_outbox o WHERE o.msg_id = a.msg_id AND NOT EXISTS (
-			SELECT 1 FROM payload_receipts r WHERE r.outbox_id = o.outbox_id AND r.att_id = a.att_id))
+			SELECT 1 FROM payload_receipts r WHERE r.outbox_id = o.outbox_id AND r.att_id = a.att_id)) AS acknowledged
 		FROM attachments a JOIN messages m ON m.msg_id = a.msg_id WHERE a.storage_tier = 'tier2_staging'
-		ORDER BY COALESCE(a.last_verified_at, m.created_at), a.att_id`)
+		ORDER BY acknowledged DESC, COALESCE(a.last_verified_at, m.created_at), a.att_id`)
 }
 
 type SAFGrant struct {

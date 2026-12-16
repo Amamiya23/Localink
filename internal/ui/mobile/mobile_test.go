@@ -450,6 +450,29 @@ func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
 	}
 }
 
+// System shares used to lose their readable original as soon as delivery completed.
+func TestDeliveredSharePreview(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shared.png")
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 480, 640))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := mobileTestApp(t, dir)
+	a.page, a.peer = chatScreen, "work"
+	a.feed = []feedCard{{Message: storage.Message{MsgID: "share", MsgType: storage.MessageMediaGroup, OriginDeviceID: a.self}, delivered: true,
+		files: []storage.Attachment{{AttID: "photo", FileName: "shared.png", Local: storage.AttachmentLocal{State: storage.StagingTemp, Tier: storage.TierStaging, Locator: path}}}}}
+	v := ui.NewTester(a.view, 360, 740)
+	click(t, v, "shared.png")
+	v.Advance(250 * time.Millisecond)
+	if !a.preview.Active() || a.fullPhoto.Bitmap == nil {
+		t.Fatal("delivered image did not open from staging")
+	}
+}
+
 func TestMobileChatDoesNotMarkReadEventsAgain(t *testing.T) {
 	a := mobileTestApp(t, t.TempDir())
 	a.page, a.peer = chatScreen, "work"

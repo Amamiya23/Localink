@@ -15,7 +15,9 @@ import (
 
 func (a *App) palette() theme.Palette {
 	c := ui.Current()
-	return theme.Resolve(setting[string](a, "ui.theme"), c.Theme().Dark)
+	p := theme.Resolve(setting[string](a, "ui.theme"), c.Theme().Dark)
+	p.Touch = true
+	return p
 }
 
 func (a *App) view() {
@@ -264,7 +266,7 @@ func (a *App) devices(p theme.Palette) {
 			return
 		}
 		a.empty(p, "在另一台设备上也打开 Localink", true, func() {
-			components.Button(p, "添加第一台设备", true, false, a.openAdd).Style(s.Radius(20)).Style(s.Height(42))
+			components.Button(p, "添加第一台设备", true, false, a.openAdd)
 		})
 		return
 	}

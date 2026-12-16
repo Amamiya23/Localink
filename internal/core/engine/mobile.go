@@ -162,7 +162,7 @@ func (r *runtime) releaseStaging(ctx context.Context, entry storage.StagingEntry
 }
 
 // governStaging runs while stagingMu is held. Crossing the hard watermark
-// evicts oldest entries until the soft target is met or only the new file fits.
+// evicts delivered files first, oldest first within each group.
 func (r *runtime) governStaging(ctx context.Context, now time.Time, incoming, soft, hard int64) error {
 	entries, err := r.db.StagingEntries(ctx)
 	if err != nil {
@@ -171,7 +171,7 @@ func (r *runtime) governStaging(ctx context.Context, now time.Time, incoming, so
 	remaining := entries[:0]
 	total := incoming
 	for _, entry := range entries {
-		if entry.Acknowledged || entry.CreatedAt <= now.Add(-stagingTTL).UnixMilli() {
+		if entry.CreatedAt <= now.Add(-stagingTTL).UnixMilli() {
 			if err := r.releaseStaging(ctx, entry); err != nil {
 				return err
 			}
@@ -184,7 +184,7 @@ func (r *runtime) governStaging(ctx context.Context, now time.Time, incoming, so
 		return nil
 	}
 	for _, entry := range remaining {
-		if total <= max(soft, incoming) {
+		if total <= max(soft, incoming) || !entry.Acknowledged && total <= hard {
 			break
 		}
 		if err := r.releaseStaging(ctx, entry); err != nil {

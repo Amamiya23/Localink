@@ -42,13 +42,14 @@ type Options struct {
 }
 
 type Event struct {
-	Type     string
-	PeerID   string
-	MsgID    string
-	AttID    string
-	Online   bool
-	Transfer transfer.ActiveTransfer
-	Err      error
+	IncomingText string // Only populated for newly stored text from a peer.
+	Type         string
+	PeerID       string
+	MsgID        string
+	AttID        string
+	Online       bool
+	Transfer     transfer.ActiveTransfer
+	Err          error
 }
 
 const (

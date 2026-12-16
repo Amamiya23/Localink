@@ -25,19 +25,19 @@ func Button(p theme.Palette, text string, primary, quiet bool, action func()) ui
 	if primary {
 		bg, fg, hover, pressed = p.Accent, p.AccentFG, p.AccentHover, p.Accent
 	}
-	return button(p, text, bg, fg, hover, pressed, 8, quiet, action)
+	return button(p, text, bg, fg, hover, pressed, quiet, action)
 }
 
 func WarningButton(p theme.Palette, text string, quiet bool, action func()) ui.Element {
-	return button(p, text, p.AmberBG, p.AmberInk, p.AmberHover, p.AmberPressed, 8, quiet, action)
+	return button(p, text, p.AmberBG, p.AmberInk, p.AmberHover, p.AmberPressed, quiet, action)
 }
 
 func DangerButton(p theme.Palette, text string, action func()) ui.Element {
-	return button(p, text, p.RedBG, p.RedInk, p.RedHover, p.RedPressed, 8, false, action)
+	return button(p, text, p.RedBG, p.RedInk, p.RedHover, p.RedPressed, false, action)
 }
 
 func OutlinedButton(p theme.Palette, text string, action func()) ui.Element {
-	return outlined(button(p, text, p.ControlBG, p.TextPrimary, p.ControlHover, p.ControlPressed, 8, false, action), p, false)
+	return outlined(button(p, text, p.ControlBG, p.TextPrimary, p.ControlHover, p.ControlPressed, false, action), p, false)
 }
 
 func FilterChip(p theme.Palette, text string, selected, quiet bool, action func()) ui.Element {
@@ -53,8 +53,12 @@ func FilterChip(p theme.Palette, text string, selected, quiet bool, action func(
 	})
 }
 
-func button(p theme.Palette, text string, bg, fg, hover, pressed s.Color, radius float32, quiet bool, action func()) ui.Element {
-	return buttonBase(p, text, bg, hover, pressed, radius, quiet, action).Children(func() {
+func button(p theme.Palette, text string, bg, fg, hover, pressed s.Color, quiet bool, action func()) ui.Element {
+	b := buttonBase(p, text, bg, hover, pressed, 8, quiet, action)
+	if p.Touch {
+		b.Style(s.MinHeight(44))
+	}
+	return b.Children(func() {
 		ui.Text(text).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(theme.ControlSize), s.FontWeight(500), s.TextColor(fg))
 	})
 }

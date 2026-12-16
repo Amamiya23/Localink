@@ -155,9 +155,9 @@ func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[b
 				PopoverMenu(components.Actions(a.messageActions(card))).Children(func() {
 				a.gallery(p, card.files, width, local)
 				for _, att := range card.files {
-					if att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
+					if !canOpenFile(att) {
 						ui.Column().Key("attachment-"+att.AttID).Style(s.Width(s.Fill), s.Padding(11, 13), s.Gap(8), s.Radius(18), s.Background(bg), s.Align(s.Stretch)).Children(func() {
-							a.fileCard(p, att, true, local, card.delivered, quiet)
+							a.fileCard(p, att, local, card.delivered, quiet)
 						})
 					}
 				}
@@ -207,12 +207,16 @@ func (a *App) card(p theme.Palette, card feedCard, chat bool, quiet *ui.Signal[b
 				a.gallery(p, card.files, max(0, width-26), false)
 			}
 			for _, att := range card.files {
-				if card.MsgType != storage.MessageMediaGroup || att.Local.State != storage.Ready && att.Local.State != storage.LocalRef {
-					a.fileCard(p, att, card.MsgType == storage.MessageMediaGroup, local, card.delivered, quiet)
+				if card.MsgType != storage.MessageMediaGroup || !canOpenFile(att) {
+					a.fileCard(p, att, local, card.delivered, quiet)
 				}
 			}
 		})
 	})
+}
+
+func canOpenFile(att storage.Attachment) bool {
+	return att.Local.State == storage.Ready || att.Local.State == storage.LocalRef || att.Local.State == storage.StagingTemp
 }
 
 func (a *App) messageActions(card feedCard) []components.Action {
@@ -224,7 +228,7 @@ func (a *App) messageActions(card feedCard) []components.Action {
 		att := card.files[0]
 		if card.MsgType == storage.MessageMediaGroup {
 			items = append(items, components.Action{Label: "灯箱预览", Run: func() { a.openPreview(card.files, 0) }})
-		} else if att.Local.State == storage.Ready || att.Local.State == storage.LocalRef || att.Local.State == storage.StagingTemp {
+		} else if canOpenFile(att) {
 			items = append(items, components.Action{Label: "打开", Run: func() { a.openFile(att) }})
 			if !mobilebridge.IsNativeLocator(att.Local.Locator) {
 				items = append(items, components.Action{Label: "另存为", Run: func() {
@@ -260,7 +264,7 @@ func (a *App) messageText(p theme.Palette, card feedCard, quiet *ui.Signal[bool]
 	}
 }
 
-func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, delivered bool, quiet *ui.Signal[bool]) {
+func (a *App) fileCard(p theme.Palette, att storage.Attachment, local, delivered bool, quiet *ui.Signal[bool]) {
 	type status struct {
 		active *ui.Signal[blob.ActiveTransfer]
 		failed bool
@@ -269,24 +273,22 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 		a.revision.Get()
 		return status{a.active[att.AttID], a.failed[att.AttID]}
 	}, func(st status) {
-		if !compact || att.Local.State != storage.StagingTemp {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				icon, fg := components.File, p.TextPrimary
-				switch {
-				case att.Local.State == storage.SourceMissing:
-					icon, fg = components.MissingFile, p.TextMuted
-				case strings.HasPrefix(att.MIMEType, "video/"):
-					icon = components.Film
-				}
-				ui.Row().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(p.BGHover)).Children(func() {
-					components.Icon(icon, 18, fg)
-				})
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					components.HighlightedText(p, att.FileName, a.searchMatch).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold), s.TextColor(fg))
-					theme.Technical(ui.Text(components.Size(att.FileSize))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
-				})
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			icon, fg := components.File, p.TextPrimary
+			switch {
+			case att.Local.State == storage.SourceMissing:
+				icon, fg = components.MissingFile, p.TextMuted
+			case strings.HasPrefix(att.MIMEType, "video/"):
+				icon = components.Film
+			}
+			ui.Row().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(p.BGHover)).Children(func() {
+				components.Icon(icon, 18, fg)
 			})
-		}
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				components.HighlightedText(p, att.FileName, a.searchMatch).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold), s.TextColor(fg))
+				theme.Technical(ui.Text(components.Size(att.FileSize))).Style(s.FontSize(11)).Style(s.TextColor(p.TextSecondary))
+			})
+		})
 		if active := st.active; active != nil {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				components.TransferTrack(p, p.BlueBG, active).Style(s.Grow(1))
@@ -305,11 +307,11 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 				ui.Text("下载失败").Style(s.FontSize(12), s.TextColor(p.RedText))
 			}
 			components.Button(p, action+"（"+components.Size(att.FileSize)+"）", true, false, func() { a.pull(att) }).
-				Style(s.Width(s.Fill), s.Height(40), s.Radius(20)).Disabled(quiet)
+				Style(s.Width(s.Fill)).Disabled(quiet)
 		case storage.SourceModified:
 			components.StateBadge(p, components.Warning, "源文件已更新")
 			if att.Local.Locator == "" {
-				components.Button(p, "下载最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill), s.Height(40), s.Radius(20))
+			components.Button(p, "下载最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill))
 			}
 		case storage.SourceMissing:
 			label := "原文件已移动或删除"
@@ -322,13 +324,11 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, compact, local, 
 			if a.bridge != nil && att.Local.Tier != storage.TierSystemAlbum && (local || att.FullBlake3 != "") {
 				components.Button(p, "重新关联", false, false, func() { a.relink(att) }).Style(s.AlignSelf(s.Start))
 			}
-		case storage.StagingTemp:
-			components.StateBadge(p, components.Warning, "临时暂存 · 待送达后自动释放")
-		case storage.Ready, storage.LocalRef:
+		case storage.Ready, storage.LocalRef, storage.StagingTemp:
 			if att.Local.Tier == storage.TierSystemAlbum {
 				components.StateBadge(p, components.Ready, "系统相册")
 			}
-			components.Button(p, "打开", false, false, func() { a.openFile(att) }).Style(s.Radius(18)).Style(s.AlignSelf(s.Start))
+			components.Button(p, "打开", true, false, func() { a.openFile(att) }).Style(s.AlignSelf(s.Start))
 		}
 	})
 }

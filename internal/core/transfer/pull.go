@@ -235,6 +235,9 @@ func (m *Manager) pullOnce(ctx context.Context, a *active, att storage.Attachmen
 	if err := target.finish(digest); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	a.Received = true
+	m.mu.Unlock()
 	if m.opts.Control != nil {
 		_ = m.opts.Control(ctx, a.PeerDeviceID, protocol.PAYLOADACKED, protocol.PayloadAck{MsgID: a.MsgID, AttID: att.AttID, FullBlake3: digest})
 	}

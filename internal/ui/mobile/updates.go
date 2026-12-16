@@ -145,11 +145,11 @@ func (a *App) showAndroidRelease(r *androidRelease) {
 		components.ModalWithFooter(p, "Localink v"+r.version, date, 400, a.closeModal, func() {
 			ui.Text(r.notes).Style(s.FontSize(15), s.LineHeight(1.55), s.TextColor(p.TextPrimary), s.Padding(0, 8, 0, 0))
 		}, func() {
-			components.Button(p, "取消", false, false, a.closeModal).Style(s.Height(44))
+			components.Button(p, "取消", false, false, a.closeModal)
 			components.Button(p, "下载 APK", true, false, func() {
 				a.closeModal()
 				a.work("打开下载链接", func() error { return a.updates.open(r.url) })
-			}).Style(s.Height(44))
+			})
 		})
 	}
 	a.updateDialog()

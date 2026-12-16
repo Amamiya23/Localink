@@ -47,6 +47,7 @@ type App struct {
 	run              func(func())
 	post             func(func())
 	window           *mygo.Window
+	showNotification func(mygo.NotificationOptions) error
 	setButtonsTheme  func(mygo.ThemeSource)
 	setVibrancy      func(mygo.Vibrancy)
 	tray             *mygo.Tray
@@ -105,6 +106,9 @@ func New(e *engine.Engine) *App {
 }
 
 func (a *App) Open(instanceID string) {
+	a.showNotification = func(options mygo.NotificationOptions) error {
+		return mygo.NewNotification(options).ShowContext(a.ctx)
+	}
 	if instanceID != "" {
 		a.trayID = "localink-" + instanceID
 		a.canLaunchAtLogin = false
@@ -262,6 +266,10 @@ func (a *App) applyEvents(events []engine.Event) {
 		case engine.EventSettings:
 			settings = true
 		case engine.EventMessages:
+			if body := strings.TrimSpace(ev.IncomingText); body != "" {
+				a.notify(mygo.NotificationOptions{ID: "localink-text-" + ev.MsgID,
+					Title: "收到新消息", Body: notificationPreview(body)})
+			}
 			devices = true
 			feed = feed || a.page == allPage || a.page == ev.PeerID || ev.PeerID == ""
 			read = read || a.page != allPage && a.page == ev.PeerID && ev.MsgID != ""
@@ -270,6 +278,10 @@ func (a *App) applyEvents(events []engine.Event) {
 		case engine.EventTransferDone:
 			if ev.Transfer.Direction == blob.Receive {
 				a.failed[ev.AttID] = ev.Err != nil
+				if ev.Transfer.Received && ev.Err == nil {
+					a.notify(mygo.NotificationOptions{ID: "localink-received-" + ev.AttID,
+						Title: "已接收文件", Body: ev.Transfer.FileName})
+				}
 			}
 			progress, feed = true, a.page != settingsPage
 		case engine.EventProgress:
@@ -308,19 +320,34 @@ func (a *App) applyEvents(events []engine.Event) {
 	if safety {
 		const title = "部分文件未自动下载"
 		a.toast.Show(title)
-		if a.window != nil {
-			n := mygo.NewNotification(mygo.NotificationOptions{ID: "localink-disk-protection", Title: title,
-				Body: "在会话中仍可手动下载文件。", Silent: true})
-			a.run(func() {
-				if err := n.Show(); err != nil {
-					log.Printf("Localink notification: %v", err)
-				}
-			})
-		}
+		a.notify(mygo.NotificationOptions{ID: "localink-disk-protection", Title: title,
+			Body: "在会话中仍可手动下载文件。", Silent: true})
 	}
 	if nearby || progress || safety {
 		a.invalidate()
 	}
+}
+
+func notificationPreview(text string) string {
+	remaining := 100
+	for i := range text {
+		if remaining == 0 {
+			return text[:i] + "…"
+		}
+		remaining--
+	}
+	return text
+}
+
+func (a *App) notify(options mygo.NotificationOptions) {
+	if a.showNotification == nil {
+		return
+	}
+	a.run(func() {
+		if err := a.showNotification(options); err != nil {
+			log.Printf("Localink notification: %v", err)
+		}
+	})
 }
 
 func (a *App) feedHasTransfer(events []engine.Event) bool {

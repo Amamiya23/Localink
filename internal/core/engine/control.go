@@ -276,7 +276,11 @@ func (r *runtime) incoming(ctx context.Context, s *protocol.Session, wire protoc
 	}
 	ackErr := s.Send(ctx, protocol.MSGACK, ack)
 	if inserted {
-		r.engine.emit(Event{Type: EventMessages, PeerID: s.PeerID, MsgID: msg.MsgID})
+		event := Event{Type: EventMessages, PeerID: s.PeerID, MsgID: msg.MsgID}
+		if kind == storage.MessageText {
+			event.IncomingText = msg.TextContent
+		}
+		r.engine.emit(event)
 		for _, att := range atts {
 			if err := r.blobs.Queue(r.ctx, s.PeerID, att.AttID, false); err != nil {
 				r.engine.emit(Event{Type: EventError, PeerID: s.PeerID, AttID: att.AttID, Err: err})
@@ -309,15 +313,8 @@ func (r *runtime) payloadAck(ctx context.Context, peer string, ack protocol.Payl
 	if err != nil {
 		return err
 	}
-	switch a.Local.Tier {
-	case storage.TierStaging:
-		r.stagingMu.Lock()
-		defer r.stagingMu.Unlock()
-		return r.governStaging(ctx, time.Now(), 0, stagingSoftLimit, stagingHardLimit)
-	case storage.TierReference:
-		if a.Local.FileID == storage.SAFFileID {
-			r.maintainSAF(ctx)
-		}
+	if a.Local.Tier == storage.TierReference && a.Local.FileID == storage.SAFFileID {
+		r.maintainSAF(ctx)
 	}
 	return nil
 }

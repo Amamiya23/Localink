@@ -232,7 +232,7 @@ func (a *App) addDevice(p theme.Palette) {
 		components.Button(p, "我的二维码", false, false, func() {
 			a.closeCamera()
 			a.navigate(qrScreen)
-		}).Style(s.Radius(17))
+		})
 	})
 	ui.ScrollView().Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch)).Children(func() {
@@ -286,9 +286,9 @@ func (a *App) canScanQR() bool {
 func (a *App) scannerPlaceholder(p theme.Palette) {
 	ui.Column().Style(s.Gap(8), s.Align(s.Stretch)).Label("扫码框").Children(func() {
 		if a.canScanQR() {
-			components.Button(p, "打开相机扫码", true, false, a.scanQR).Style(s.Height(44), s.Radius(22))
+			components.Button(p, "打开相机扫码", true, false, a.scanQR)
 		} else {
-			components.Button(p, "粘贴配对链接", false, false, a.pastePairLink).Style(s.Height(44), s.Radius(22))
+			components.Button(p, "粘贴配对链接", false, false, a.pastePairLink)
 		}
 	})
 }
@@ -330,7 +330,7 @@ func (a *App) nearbyList(p theme.Palette) {
 					a.runPair(name+" 确认", func(ctx context.Context, sas func(string)) (storage.Device, error) {
 						return a.engine.RequestPair(ctx, ad, sas)
 					})
-				}).Style(s.Radius(17)).Disabled(a.pairOp != nil)
+				}).Disabled(a.pairOp != nil)
 			})
 		}
 		if count == 0 {
@@ -358,7 +358,7 @@ func (a *App) codePair(p theme.Palette) {
 				ui.TextInput(a.pairCode).
 					Placeholder("输入对方 4 位配对码").OnSubmit(a.pairByCode).Style(components.Field(p), s.Height(40), s.Grow(1), s.MinWidth(0)).
 					Label("对方配对码")
-				components.Button(p, "配对", true, false, a.pairByCode).Style(s.Height(40)).Style(s.Radius(20)).
+				components.Button(p, "配对", true, false, a.pairByCode).
 					Disabled(func() bool { a.revision.Get(); return a.pairOp != nil || strings.TrimSpace(a.pairCode.Get()) == "" })
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {

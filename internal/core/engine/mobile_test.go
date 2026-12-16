@@ -87,7 +87,17 @@ func TestMobileStagingAcknowledgmentQuotaAndTTL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertEvicted(released)
+	// A receipt used to delete the sender's only readable copy immediately.
+	if err := r.governStaging(t.Context(), now, 0, stagingSoftLimit, stagingHardLimit); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := r.db.GetAttachment(t.Context(), released.AttID)
+	if err != nil || kept.Local.State != storage.StagingTemp {
+		t.Fatalf("delivered staging metadata: %+v, %v", kept, err)
+	}
+	if data, err := os.ReadFile(kept.Local.Locator); err != nil || string(data) != "staged" {
+		t.Fatalf("delivered file unavailable: %v", err)
+	}
 	expired := stage(2, now.Add(-24*time.Hour), 40<<20)
 	oldest := stage(3, now.Add(-3*time.Hour), 190<<20)
 	middle := stage(4, now.Add(-2*time.Hour), 190<<20)
@@ -95,14 +105,17 @@ func TestMobileStagingAcknowledgmentQuotaAndTTL(t *testing.T) {
 	if err := r.governStaging(t.Context(), now, 0, stagingSoftLimit, stagingHardLimit); err != nil {
 		t.Fatal(err)
 	}
-	for _, att := range []storage.Attachment{expired, oldest, middle} {
+	for _, att := range []storage.Attachment{expired, released, oldest} {
 		assertEvicted(att)
+	}
+	if _, err := os.Stat(middle.Local.Locator); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(newest.Local.Locator); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := e.StorageStats()
-	if err != nil || stats.StagingBytes != 150<<20 {
+	if err != nil || stats.StagingBytes != 340<<20 {
 		t.Fatalf("staging usage %+v, %v", stats, err)
 	}
 }
@@ -230,8 +243,9 @@ func TestMobilePreviewPairingAndLazyPull(t *testing.T) {
 		t.Fatalf("sending a staged file: %v", err)
 	}
 	awaitAttachment(t, ctx, desktop, messages[0].MsgID, storage.Ready)
-	awaitAttachment(t, ctx, phone, messages[0].MsgID, storage.SourceMissing)
-	if stats, err := phone.StorageStats(); err != nil || stats.StagingBytes != 0 || stats.DownloadedBytes != received.FileSize {
+	awaitDelivery(t, ctx, phone, desktopID.DeviceID, messages[0].MsgID, storage.DeliveryPayloadAcked)
+	staged := awaitAttachment(t, ctx, phone, messages[0].MsgID, storage.StagingTemp)
+	if stats, err := phone.StorageStats(); err != nil || stats.StagingBytes != staged.FileSize || stats.DownloadedBytes != received.FileSize {
 		t.Fatalf("mobile storage stats after ACK: %+v, %v", stats, err)
 	}
 }
