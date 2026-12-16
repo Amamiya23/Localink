@@ -360,7 +360,7 @@ func (a *App) filterBar(p theme.Palette) {
 				return choices, current
 			})
 			button.Style(s.NoShrink(true), s.Height(44), s.Align(s.Center)).Group().Children(func() {
-				ui.Row().Style(s.Height(29), s.MaxWidth(148), s.Padding(0, 12), s.Gap(4), s.Radius(15), s.Align(s.Center), components.ControlColors, s.Background(p.BGHover), s.GroupPressed(s.Background(p.BGActive))).Children(func() {
+				ui.Row().Style(s.Height(29), s.Width(112), s.Justify(s.SpaceBetween), s.Padding(0, 12), s.Gap(4), s.Radius(15), s.Align(s.Center), components.ControlColors, s.Background(p.BGHover), s.GroupPressed(s.Background(p.BGActive))).Children(func() {
 					choiceValue(p, label, theme.ControlSize)
 					arrow()
 				})

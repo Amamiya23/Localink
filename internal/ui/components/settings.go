@@ -94,16 +94,35 @@ func SettingsSelect(p theme.Palette, text func() string, label string, width flo
 	}).Style(SettingsControlFrame(p))
 }
 
+// SizeChoiceMenu reserves the check column
+// on every row so changing the selection cannot change the menu width.
+func SizeChoiceMenu(m *ui.Menu, options []Action, minWidth, fontSize, inset, check, gap float32) {
+	const maxWidth = 280
+	extra := 2*(1+inset+12) + check + gap
+	width := minWidth
+	font := s.Of(s.FontSize(fontSize), s.FontWeight(500))
+	for _, option := range options {
+		width = max(width, ui.ShapeText(option.Label, font, 0).Width+extra)
+		if width >= maxWidth {
+			break
+		}
+	}
+	available := max(0, ui.Current().Size().Get().Width-32)
+	width = min(float32(math.Ceil(float64(width))), maxWidth, available)
+	m.Style(s.MinWidth(width), s.Width(width))
+}
+
 // Read options when the menu opens so refreshing data keeps the trigger mounted.
 func Select(p theme.Palette, text func() string, label string, width float32, items func() ([]Action, int)) ui.Element {
 	opts := MenuButtonMotion(p)
-	opts.Panel = s.Of(opts.Panel, s.MinWidth(width), s.Width(width), s.Radius(11), s.Padding(4), s.BorderColor(p.BorderSubtle))
+	opts.Panel = s.Of(opts.Panel, s.Radius(11), s.Padding(4), s.BorderColor(p.BorderSubtle))
 	const rowHeight = 32
 	opts.Item = s.Of(s.Height(rowHeight), s.Radius(6), s.Padding(0))
 	opts.Open = ui.NewSignal(false)
 	opts.Placement.Align = s.End
 	build := func(m *ui.Menu) {
 		options, current := items()
+		SizeChoiceMenu(m, options, width, theme.ControlSize, 4, 14, 8)
 		highlight := MenuHighlight(rowHeight, 6, s.Background(p.BGHover))
 		for i, item := range options {
 			m.Item(item.Label).Disabled(item.Disabled).OnClick(item.Run).Content(func(state ui.MenuItemContent) {
@@ -116,7 +135,7 @@ func Select(p theme.Palette, text func() string, label string, width float32, it
 					fg = p.TextMuted
 				}
 				ui.Row().Role(ui.RoleRadio).Checked(selected).Label(item.Label).Style(
-					s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 6, 0, 8), s.Gap(4), s.Align(s.Center),
+					s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
 					s.Overflow(s.Clip), s.Background(p.BGSurface),
 				).Children(func() {
 					highlight(i, state)

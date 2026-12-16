@@ -19,6 +19,52 @@ func crossesRow(v *ui.Tester, sample func() uint8, want uint8) bool {
 	return false
 }
 
+// The panel used to inherit the trigger width and truncate longer choices.
+func TestSelectMenuWidth(t *testing.T) {
+	p := theme.Resolve(theme.Light, false)
+	value := ui.NewSignal("不限")
+	label := "10 GB"
+	v := ui.NewTester(func() {
+		ui.Current().SetTheme(p.Widgets())
+		ui.Row().Style(s.Width(s.Fill), s.Padding(16), s.Justify(s.End)).Children(func() {
+			SettingsSelect(p, value.Get, "上限", 96, func() []Action {
+				return []Action{{Label: "不限"}, {Label: "1 GB"}, {Label: "5 GB"}, {Label: label, Run: func() { value.Set(label) }}, {Label: "自定义…"}}
+			})
+		})
+	}, 400, 300)
+	button, _ := v.Find("上限")
+	open := func() ui.Rect {
+		t.Helper()
+		if err := v.Click("上限"); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(250 * time.Millisecond)
+		row, ok := v.Find(label)
+		if !ok || row.W+10 < button.W || row.X+row.W != button.X+button.W-5 {
+			t.Fatalf("menu should extend left from the button: button=%+v row=%+v", button, row)
+		}
+		return row
+	}
+	short := open()
+	// A 160 DIP minimum left a large gap beside short numeric presets.
+	t.Logf("trigger %.0f DIP, preset panel %.0f DIP", button.W, short.W+10)
+	if short.W+10 > button.W+24 {
+		t.Fatalf("short choices left excessive space: %+v", short)
+	}
+	if err := v.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(250 * time.Millisecond)
+	if current, _ := v.Find("上限"); current != button || value.Peek() != label {
+		t.Fatalf("selection moved the trigger: %+v -> %+v", button, current)
+	}
+	label = "这是一台名称非常长的设备用于检查菜单最大宽度"
+	long := open()
+	if long.W <= short.W || long.W > 280 {
+		t.Fatalf("unexpected menu widths: %v -> %v", short.W, long.W)
+	}
+}
+
 // The selected option used to retain a second background when hovering another row.
 func TestSelectSlidingHighlight(t *testing.T) {
 	for _, mode := range []string{theme.Light, theme.Dark} {

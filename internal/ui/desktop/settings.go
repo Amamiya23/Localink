@@ -371,7 +371,11 @@ func (a *App) numericSetting(p theme.Palette, key, label, subtitle, unit string,
 		return items
 	}
 	components.SettingRow(p, label, subtitle, key == "storage.thumb_cache_limit_mb", func() {
-		components.SettingsSelect(p, func() string { return display(value()) }, label+"（"+unit+"）", 120, options)
+		width := float32(96)
+		if unit == "MiB" {
+			width = 112
+		}
+		components.SettingsSelect(p, func() string { return display(value()) }, label+"（"+unit+"）", width, options)
 	})
 }
 

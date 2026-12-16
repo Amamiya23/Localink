@@ -78,10 +78,11 @@ func choiceButton(p theme.Palette, label string, items func() ([]components.Acti
 	opts := components.MenuButtonMotion(p)
 	opts.Open = ui.NewSignal(false)
 	opts.Placement.Align = s.End
-	opts.Panel = s.Of(opts.Panel, s.Width(216), s.Radius(20), s.Padding(7), s.BorderColor(p.Divider))
+	opts.Panel = s.Of(opts.Panel, s.Radius(20), s.Padding(7), s.BorderColor(p.Divider))
 	opts.Item = s.Of(s.Height(48), s.Radius(13), s.Padding(0))
 	build := func(m *ui.Menu) {
 		choices, current := items()
+		components.SizeChoiceMenu(m, choices, 160, 15, 7, 18, 8)
 		highlight := components.MenuHighlight(48, 13, s.Of(s.Background(p.BGHover), s.GroupPressed(s.Background(p.BGActive))))
 		for i, item := range choices {
 			m.Item(item.Label).Disabled(item.Disabled).OnClick(item.Run).Content(func(state ui.MenuItemContent) {
