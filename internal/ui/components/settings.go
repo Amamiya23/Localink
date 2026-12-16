@@ -54,6 +54,34 @@ func SettingValueRow(p theme.Palette, label string, subtitle func() string, tech
 	})
 }
 
+const (
+	SettingsControlHeight = 32
+	SettingsControlRadius = 8
+)
+
+func controlSurface(p theme.Palette) s.Color {
+	if p.Widgets().Dark {
+		return p.ControlBG
+	}
+	return p.BGSurface
+}
+
+func SettingsControlFrame(p theme.Palette) s.Attr {
+	shadow := p.Shadow.Alpha(.05)
+	if p.Widgets().Dark {
+		shadow = p.Shadow.Alpha(.24)
+	}
+	return s.Of(s.Height(SettingsControlHeight), s.Radius(SettingsControlRadius), s.Background(controlSurface(p)),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: shadow}))
+}
+
+func SettingsButton(p theme.Palette, text string, action func()) ui.Element {
+	b := buttonBase(p, text, controlSurface(p), p.ControlHover, p.ControlPressed, SettingsControlRadius, false, action)
+	return outlined(b, p, false).Style(SettingsControlFrame(p), s.MinWidth(72), s.Padding(0, 14)).Children(func() {
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(500), s.TextColor(p.TextPrimary))
+	})
+}
+
 func SettingsSelect(p theme.Palette, text func() string, label string, width float32, items func() []Action) ui.Element {
 	return Select(p, text, label, width, func() ([]Action, int) {
 		options, current := items(), text()
@@ -63,7 +91,7 @@ func SettingsSelect(p theme.Palette, text func() string, label string, width flo
 			}
 		}
 		return options, -1
-	}).Style(s.Height(35))
+	}).Style(SettingsControlFrame(p))
 }
 
 // Read options when the menu opens so refreshing data keeps the trigger mounted.
@@ -101,11 +129,7 @@ func Select(p theme.Palette, text func() string, label string, width float32, it
 			})
 		}
 	}
-	bg := p.BGSurface
-	if p.Widgets().Dark {
-		bg = p.ControlBG
-	}
-	b := buttonBase(p, label, bg, p.ControlHover, p.ControlPressed, 8, false, nil)
+	b := buttonBase(p, label, controlSurface(p), p.ControlHover, p.ControlPressed, 8, false, nil)
 	return outlined(b, p, false).Style(s.Width(width), s.Gap(6), s.Justify(s.SpaceBetween),
 		s.Focused(s.BorderColor(p.BlueFocus)), s.When(opts.Open, s.Background(p.ControlHover), s.BorderColor(p.BlueFocus), s.Hover(s.BorderColor(p.BlueFocus)))).
 		PopoverMenuButton(build, opts).Children(func() {

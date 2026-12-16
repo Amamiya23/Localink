@@ -124,8 +124,10 @@ func (a *App) Open(instanceID string) {
 	if runtime.GOOS == "darwin" {
 		style = mygo.TitleBarHiddenInset
 	}
+	startHidden := mygo.App.WasOpenedAtLogin()
 	a.window = mygo.NewWindow(mygo.WindowOptions{
-		Title: Name, Width: 960, Height: 700, MinWidth: 800, MinHeight: 580,
+		Hidden: startHidden,
+		Title:  Name, Width: 960, Height: 700, MinWidth: 800, MinHeight: 580,
 		TitleBarStyle: style, TitleBarHeight: titlebarHeight, Content: ui.View(a.view),
 		Vibrancy:        initial,
 		BackgroundColor: "light-dark(#fcfcfd, #111113)",
@@ -158,6 +160,9 @@ func (a *App) Open(instanceID string) {
 	if err != nil {
 		a.tray = nil
 		log.Printf("Localink tray: %v", err)
+		if startHidden {
+			a.Show()
+		}
 	} else if runtime.GOOS == "windows" {
 		a.tray.OnClick(a.Show)
 	}

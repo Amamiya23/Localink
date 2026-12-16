@@ -76,6 +76,27 @@ func TestSidebarMaterial(t *testing.T) {
 }
 
 // Changing targets must move the hover surface without moving the buttons.
+// The old title-bar menu always targeted the open conversation.
+func TestSidebarDeviceContextMenu(t *testing.T) {
+	left, _, peer := testPair(t)
+	a := testApp(t, left)
+	a.navigate(peer, "")
+	other := a.devices[0]
+	other.DeviceID, other.DisplayName = "other-device-id", "另一台设备"
+	a.devices = append(a.devices, other)
+	v := ui.NewTester(a.view, 960, 700)
+	if err := v.RightClick(other.DisplayName); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(time.Second)
+	click(t, v, "设备详情")
+	v.Advance(time.Second)
+	has(t, v, other.DeviceID)
+	if a.page != peer {
+		t.Fatal("right click switched conversations")
+	}
+}
+
 func TestSidebarAndFilterHover(t *testing.T) {
 	left, _, _ := testPair(t)
 	a := testApp(t, left)
@@ -87,10 +108,10 @@ func TestSidebarAndFilterHover(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hover("添加设备")
+	hover("对端 B")
 	v.Advance(time.Second)
-	r := mustVisible(t, v, "添加设备")
-	sample := func() uint8 { return v.Image().RGBAAt(int(r.X+r.W-18), int(r.Center().Y)).R }
+	r := mustVisible(t, v, "对端 B")
+	sample := func() uint8 { return v.Image().RGBAAt(int(r.X+r.W-30), int(r.Center().Y)).R }
 	if sample() >= p.BGSidebar.R {
 		t.Fatalf("missing sidebar highlight: %d", sample())
 	}

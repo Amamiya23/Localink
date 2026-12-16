@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"localink/internal/ui/components"
@@ -110,17 +111,27 @@ func (a *App) modalOpen() bool {
 
 func (a *App) sidebar(p theme.Palette) {
 	material := ui.Current().Vibrancy()
-	bg := func() style.Color {
+	ui.DynamicOn(func() mygo.Vibrancy {
 		a.changed.Get()
-		if material.Get() && a.sidebarMaterial().native != "" {
-			return style.Transparent
+		if !material.Get() {
+			return mygo.VibrancyNone
 		}
-		return p.BGSidebar
-	}
-	ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Background(bg), style.Align(style.Stretch)).DragWindow().
-		Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}, p.Divider, 0)
-		}).Children(func() {
+		return a.sidebarMaterial().native
+	}, func(native mygo.Vibrancy) {
+		colors := p
+		switch native {
+		case mygo.VibrancyNone:
+		case mygo.VibrancyAcrylic:
+			colors = p.AcrylicSidebar()
+		default:
+			colors.BGSidebar = style.Transparent
+		}
+		a.sidebarContent(colors)
+	})
+}
+
+func (a *App) sidebarContent(p theme.Palette) {
+	ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Background(p.BGSidebar), style.Align(style.Stretch)).DragWindow().Children(func() {
 		if runtime.GOOS == "darwin" {
 			ui.Row().Style(style.Height(38), style.NoShrink(true)).Children(func() {
 				ui.Box().Style(style.Width(76))
@@ -138,8 +149,10 @@ func (a *App) sidebar(p theme.Palette) {
 		ui.Column().Style(style.Padding(0, 8, 10, 8), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			a.navItem(p, components.Inbox, "全部内容", func() bool { return a.page == allPage }, func() { a.navigate(allPage, "") }, nil).
 				Style(style.When(func() bool { a.changed.Get(); return a.page != allPage }, style.Hover(style.Background(p.NavHover))))
-			ui.Row().Style(style.Height(26), style.NoShrink(true), style.Padding(0, navInset), style.Align(style.Center), style.Margin(14, 0, 0, 0)).DragWindow().Children(func() {
+			ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 3, 0, navInset), style.Align(style.Center), style.Margin(12, 0, 0, 0)).DragWindow().Children(func() {
 				ui.Text("已配对设备").Style(style.FontSize(theme.MetadataSize), style.FontWeight(500), style.TextColor(p.TextSecondary))
+				ui.Box().Style(style.Grow(1)).DragWindow()
+				components.IconButton(p, components.Plus, 28, "添加设备", false, false, a.openPair)
 			})
 			ui.ScrollView().Style(style.MaxHeight(320), style.MinHeight(0)).ScrollbarInsets(style.Pad(2, 2, 2, 0)).Children(func() {
 				group := ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2))
@@ -147,18 +160,14 @@ func (a *App) sidebar(p theme.Palette) {
 					track := hoverTrack(group, p.NavHover, 35, 8)
 					ui.ForStore(func() []device { a.changed.Get(); return a.devices }, func(d device) string { return d.DeviceID }, func(peer *ui.Store[device]) {
 						d := peer.Peek()
-						track(a.navItem(p, components.DeviceIcon(d.DeviceType), d.DisplayName, func() bool { return a.page == d.DeviceID }, func() { a.navigate(d.DeviceID, "") }, peer))
+						row := a.navItem(p, components.DeviceIcon(d.DeviceType), d.DisplayName, func() bool { return a.page == d.DeviceID }, func() { a.navigate(d.DeviceID, "") }, peer)
+						track(row.PopoverMenu(func(menu *ui.Menu) { a.deviceMenu(menu, peer.Peek()) }))
 					})
 				})
 			})
 			ui.Box().Style(style.Grow(1)).DragWindow()
-			ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(p.Divider), style.Margin(0, 0, 7, 0)).DragWindow()
-			footer := ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(2))
-			footer.Children(func() {
-				track := hoverTrack(footer, p.NavHover, 35, 8)
-				track(a.navItem(p, components.Plus, "添加设备", func() bool { return a.pair != nil }, a.openPair, nil))
-				track(a.navItem(p, components.Settings, "设置", func() bool { return a.page == settingsPage }, func() { a.navigate(settingsPage, "") }, nil))
-			})
+			a.navItem(p, components.Settings, "设置", func() bool { return a.page == settingsPage }, func() { a.navigate(settingsPage, "") }, nil).
+				Style(style.When(func() bool { a.changed.Get(); return a.page != settingsPage }, style.Hover(style.Background(p.NavHover))))
 		})
 	})
 }
@@ -216,7 +225,7 @@ func (a *App) header(p theme.Palette) {
 	}
 	bg := p.BGApp
 	if a.page == settingsPage {
-		bg = p.Canvas()
+		bg = p.BGSettings
 	}
 	ui.Row().Style(style.Height(titlebarHeight), style.NoShrink(true), style.Padding(0, bar.Right+6, 0, left), style.Gap(6), style.Background(bg), style.Align(style.Center)).DragWindow().Children(func() {
 		if a.page == settingsPage {
@@ -244,12 +253,6 @@ func (a *App) header(p theme.Palette) {
 		})
 		if a.page != settingsPage {
 			a.searchControl(p)
-		}
-		if a.page != allPage && a.page != settingsPage {
-			a.deviceMenu(p)
-		}
-		if a.page != settingsPage && bar.Right > 0 {
-			ui.Box().Style(style.Width(1), style.Height(14), style.NoShrink(true), style.Background(p.Divider)).DragWindow()
 		}
 	})
 }

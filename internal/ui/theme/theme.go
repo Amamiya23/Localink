@@ -20,6 +20,7 @@ const (
 )
 
 type Palette struct {
+	BGSettings                                                       s.Color
 	BGApp, BGSidebar, BGSurface, BGHover, BGActive                   s.Color
 	BorderSubtle, BorderStrong                                       s.Color
 	Divider, ControlBorder, Paper, Shadow                            s.Color
@@ -37,7 +38,9 @@ type Palette struct {
 }
 
 var light = (Palette{
-	BGApp: s.Hex("#fcfcfd"), BGSidebar: s.Hex("#f9f9fb"), BGSurface: s.Hex("#ffffff"),
+	// Neutral Radix Gray 2–3 beneath white cards.
+	BGSettings: s.Hex("#f9f9f9").MixOklab(s.Hex("#f0f0f0"), .4),
+	BGApp:      s.Hex("#fcfcfd"), BGSidebar: s.Hex("#f9f9fb"), BGSurface: s.Hex("#ffffff"),
 	BGHover: s.Hex("#f0f0f3"), BGActive: s.Hex("#e8e8ec"),
 	BorderSubtle: s.Hex("#d9d9e0"), BorderStrong: s.Hex("#cdced6"),
 	Divider: s.Hex("#e8e8ec"), ControlBorder: s.Hex("#b9bbc6"),
@@ -54,7 +57,8 @@ var light = (Palette{
 }).withWidgets(ui.LightTheme())
 
 var dark = (Palette{
-	BGApp: s.Hex("#111113"), BGSidebar: s.Hex("#18191b"), BGSurface: s.Hex("#18191b"),
+	BGSettings: s.Hex("#111113"),
+	BGApp:      s.Hex("#111113"), BGSidebar: s.Hex("#18191b"), BGSurface: s.Hex("#18191b"),
 	BGHover: s.Hex("#212225"), BGActive: s.Hex("#272a2d"),
 	BorderSubtle: s.Hex("#363a3f"), BorderStrong: s.Hex("#43484e"),
 	Divider: s.Hex("#272a2d"), ControlBorder: s.Hex("#5a6169"),
@@ -78,6 +82,19 @@ func Resolve(mode string, systemDark bool) Palette {
 }
 
 func (p Palette) Widgets() *ui.Theme { return p.widgets }
+
+// AcrylicSidebar layers Radix Gray 2 and neutral controls over the native blur.
+func (p Palette) AcrylicSidebar() Palette {
+	if p.widgets.Dark {
+		p.BGSidebar = s.Hex("#191919").Alpha(.5)
+		p.NavHover, p.NavSelected = p.Paper.Alpha(.075), p.Paper.Alpha(.125)
+	} else {
+		ink := s.Hex("#000000")
+		p.BGSidebar = s.Hex("#f9f9f9").Alpha(.5)
+		p.NavHover, p.NavSelected = ink.Alpha(.065), ink.Alpha(.11)
+	}
+	return p
+}
 
 // Canvas sits one step below cards in dark mode.
 func (p Palette) Canvas() s.Color {

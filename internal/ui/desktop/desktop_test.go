@@ -147,7 +147,7 @@ func TestSidebarGridAndSelectionMotion(t *testing.T) {
 	v.Advance(time.Second)
 	guide := int(mustVisible(t, v, "已配对设备").X)
 	img := v.Image()
-	for _, name := range []string{"全部内容", "对端 B", "添加设备", "设置"} {
+	for _, name := range []string{"全部内容", "对端 B", "设置"} {
 		row := mustVisible(t, v, name)
 		// Check the painted icon and first glyph separately, allowing for side bearings.
 		ink := func(left, right int) bool {

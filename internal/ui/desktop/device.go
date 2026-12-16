@@ -11,13 +11,12 @@ import (
 	"localink/internal/ui/theme"
 )
 
-func (a *App) deviceMenu(p theme.Palette) {
-	components.IconButton(p, components.More, 32, "设备菜单", false, false, nil).
-		PopoverMenuButton(components.Actions([]components.Action{
-			{Label: "设备详情", Run: func() { a.deviceDetails(a.device(a.page)) }},
-			{Label: "重命名", Run: func() { a.renameDevice(a.device(a.page)) }},
-			{Label: "解除信任", Run: func() { a.confirmUnpair(a.device(a.page)) }},
-		}), components.MenuButtonMotion(p))
+func (a *App) deviceMenu(menu *ui.Menu, d device) {
+	components.Actions([]components.Action{
+		{Label: "设备详情", Run: func() { a.deviceDetails(d) }},
+		{Label: "重命名", Run: func() { a.renameDevice(d) }},
+		{Label: "解除信任", Run: func() { a.confirmUnpair(d) }},
+	})(menu)
 }
 
 func (a *App) deviceDetails(d device) {

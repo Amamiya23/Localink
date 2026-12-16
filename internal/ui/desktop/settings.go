@@ -88,7 +88,7 @@ func (a *App) set(key string, value any) {
 }
 
 func (a *App) settingsView(p theme.Palette) {
-	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Background(p.Canvas())).
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Background(p.BGSettings)).
 		ScrollbarInsets(style.Pad(14, 4, 14, 0)).
 		TrackScroll(a.settingsScroll).Label("设置内容").Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
@@ -98,7 +98,7 @@ func (a *App) settingsView(p theme.Palette) {
 					const nameLabel = "本机名称"
 					name := func() string { a.changed.Get(); return setting[string](a.settings, key) }
 					components.SettingValueRow(p, nameLabel, name, false, func() {
-						components.OutlinedButton(p, "修改", func() {
+						components.SettingsButton(p, "修改", func() {
 							a.editSetting(nameLabel, name(), func(value string) error {
 								a.set(key, strings.TrimSpace(value))
 								return nil
@@ -117,9 +117,9 @@ func (a *App) settingsView(p theme.Palette) {
 					defaultDir := platform.DefaultReceiveDir()
 					components.SettingValueRow(p, "接收文件夹", receive, true, func() {
 						ui.Show(func() bool { return receive() != defaultDir }, func() {
-							components.OutlinedButton(p, "恢复默认", func() { a.set("storage.receive_dir", defaultDir) })
+							components.SettingsButton(p, "恢复默认", func() { a.set("storage.receive_dir", defaultDir) })
 						})
-						components.OutlinedButton(p, "更改", func() {
+						components.SettingsButton(p, "更改", func() {
 							a.choose(mygo.OpenDialogOptions{Title: "接收文件夹", DefaultPath: receive(), Directory: true,
 								CreateDirectories: true}, func(paths []string) error {
 								a.main(func() { a.set("storage.receive_dir", paths[0]) })
@@ -133,7 +133,7 @@ func (a *App) settingsView(p theme.Palette) {
 							a.changed.Get()
 							return components.Size(a.stats.DownloadedBytes + a.stats.ThumbnailBytes + a.stats.StagingBytes)
 						})).Style(style.FontSize(theme.MetadataSize), style.TextColor(p.TextSecondary))
-						components.OutlinedButton(p, "管理", func() { a.storageOpen = true; a.invalidate() }).Label("管理存储")
+						components.SettingsButton(p, "管理", func() { a.storageOpen = true; a.invalidate() }).Label("管理存储")
 					})
 				})
 				components.SettingsGroup(p, components.Key, "隐私与网络", func() {
@@ -150,7 +150,7 @@ func (a *App) settingsView(p theme.Palette) {
 						license = "开源协议 · " + License
 					}
 					components.SettingRow(p, "Localink "+Version(), license, false, func() {
-						components.OutlinedButton(p, "连接信息", func() {
+						components.SettingsButton(p, "连接信息", func() {
 							a.modal = func() {
 								components.ConnectionInfo(p, a.identity.DeviceID, a.engine.Port(), a.copyText, a.closeModal)
 							}
@@ -216,14 +216,14 @@ func (a *App) sidebarMaterialSetting(p theme.Palette) {
 }
 
 func (a *App) settingSegments(p theme.Palette, key, label string, values, labels []string) {
-	const height, inset, radius = 32, 3, 8
+	const height, inset, radius = components.SettingsControlHeight, 3, components.SettingsControlRadius
 	const innerHeight, innerRadius = height - 2*inset, radius - inset
 	width := float32(216 / len(values))
-	shell, hover, press := p.BGSurface, p.BGSidebar, p.BGHover
-	border, shadow := p.TextPrimary.Alpha(.06), p.Shadow.Alpha(.05)
+	hover, press := p.BGSidebar, p.BGHover
+	border := p.TextPrimary.Alpha(.06)
 	if p.Widgets().Dark {
-		shell, hover, press = p.ControlBG, p.ControlHover, p.ControlPressed
-		border, shadow = p.Paper.Alpha(.08), p.Shadow.Alpha(.24)
+		hover, press = p.ControlHover, p.ControlPressed
+		border = p.Paper.Alpha(.08)
 	}
 	hovered := ui.NewSignal(-1)
 	fade := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true})
@@ -232,8 +232,7 @@ func (a *App) settingSegments(p theme.Palette, key, label string, values, labels
 	ui.Watch(a.loadedSettings, func(_, _ uint64) { selected.Set(index()) })
 	segments := ui.SegmentedBase(selected)
 	segments.Group.Label(label).OnChange(func() { a.set(key, values[selected.Peek()]) }).
-		Style(style.NoShrink(true), style.Height(height), style.Padding(inset), style.Radius(radius), style.Background(shell),
-			style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: shadow})).Draw(func(painter *ui.Painter, r ui.Rect) {
+		Style(components.SettingsControlFrame(p), style.NoShrink(true), style.Padding(inset)).Draw(func(painter *ui.Painter, r ui.Rect) {
 		painter.Border(r, p.BorderSubtle, 1, radius)
 	}).Children(func() {
 		// Keep hover fills behind the moving selection and away from hit targets.
@@ -294,7 +293,7 @@ func (a *App) storageDialog(p theme.Palette) {
 			a.numericSetting(p, "storage.thumb_cache_limit_mb", "缩略图缓存上限",
 				"", "MiB", []int64{100, 200, 500, 1024})
 			components.SettingRow(p, "缩略图缓存", "", false, func() {
-				components.OutlinedButton(p, "清除缓存", func() {
+				components.SettingsButton(p, "清除缓存", func() {
 					a.do("清除缓存", func() error {
 						if err := a.engine.ClearCache(); err != nil {
 							return err

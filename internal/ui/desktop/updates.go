@@ -90,7 +90,7 @@ func (a *App) checkUpdateButton(p theme.Palette) {
 		if url == "" {
 			url = "https://github.com/Amamiya23/Localink/releases/latest"
 		}
-		components.OutlinedButton(p, "下载页面", func() { a.fail("打开下载页面", mygo.Shell.OpenExternal(url)) })
+		components.SettingsButton(p, "下载页面", func() { a.fail("打开下载页面", mygo.Shell.OpenExternal(url)) })
 		return
 	}
 	ui.DynamicOn(func() bool { u.changed.Get(); return u.checking }, func(checking bool) {
@@ -98,7 +98,7 @@ func (a *App) checkUpdateButton(p theme.Palette) {
 		if checking {
 			label = "检查中…"
 		}
-		components.OutlinedButton(p, label, func() { a.checkForUpdates(true) }).Disabled(checking)
+		components.SettingsButton(p, label, func() { a.checkForUpdates(true) }).Disabled(checking)
 	})
 }
 
