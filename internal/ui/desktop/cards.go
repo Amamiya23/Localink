@@ -273,6 +273,9 @@ func (a *App) fileActions(item card, att storage.Attachment) []components.Action
 
 func (a *App) fileCard(p theme.Palette, quiet bool, item card, att storage.Attachment, chat, local bool, bg s.Color, match *regexp.Regexp) {
 	active, transferring := a.active[att.AttID]
+	if transferring && a.isBatchedFile(att.AttID) {
+		active, transferring = nil, false
+	}
 	ready := available(att) && !transferring
 	modified := att.Local.State == storage.SourceModified
 	missing := att.Local.State == storage.SourceMissing

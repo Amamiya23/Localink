@@ -65,6 +65,11 @@ type App struct {
 	page             string
 	feeds            map[string]*feedState
 	drafts           map[string]*draft
+	sends            []*sendBatch
+	batchSeq         uint64
+	batchedFiles     map[string]struct{}
+	earlySentFiles   map[string]struct{}
+	earlyAckedMsgs   map[string]struct{}
 	settingsScroll   *ui.ScrollState
 	changed          *ui.Signal[uint64]
 	search           searchState
@@ -99,6 +104,7 @@ func New(e *engine.Engine) *App {
 		engine: e, ctx: ctx, cancel: cancel, symbol: symbol, trayID: "localink", canLaunchAtLogin: true,
 		run: func(fn func()) { go fn() }, post: func(fn func()) { mygo.RunOnMain(fn) },
 		feeds: make(map[string]*feedState), drafts: make(map[string]*draft),
+		batchedFiles: make(map[string]struct{}), earlySentFiles: make(map[string]struct{}), earlyAckedMsgs: make(map[string]struct{}),
 		active: make(components.Transfers), failed: make(map[string]bool),
 		clipboardWrite: func(data transfer.Data) error { return mygo.Clipboard.Write(data) },
 		openPath:       mygo.Shell.OpenPath,
@@ -245,7 +251,7 @@ func (a *App) events(events <-chan engine.Event, unsubscribe func()) {
 }
 
 func (a *App) applyEvents(events []engine.Event) {
-	var devices, feed, settings, nearby, pairing, pairRequest, progress, safety, read bool
+	var devices, feed, settings, nearby, pairing, pairRequest, progress, sendEvents, safety, read bool
 	for _, ev := range events {
 		switch ev.Type {
 		case engine.EventDevices, engine.EventOnline:
@@ -271,10 +277,19 @@ func (a *App) applyEvents(events []engine.Event) {
 					Title: "收到新消息", Body: notificationPreview(body)})
 			}
 			devices = true
-			feed = feed || a.page == allPage || a.page == ev.PeerID || ev.PeerID == ""
+			if !a.deferFeedFor(ev) {
+				feed = feed || a.page == allPage || a.page == ev.PeerID || ev.PeerID == ""
+			}
 			read = read || a.page != allPage && a.page == ev.PeerID && ev.MsgID != ""
-		case engine.EventAttachment, engine.EventDelivery:
-			feed = feed || a.page != settingsPage
+		case engine.EventAttachment:
+			if !a.deferFeedFor(ev) {
+				feed = feed || a.page != settingsPage
+			}
+		case engine.EventDelivery:
+			sendEvents = true
+			if !a.deferFeedFor(ev) {
+				feed = feed || a.page != settingsPage
+			}
 		case engine.EventTransferDone:
 			if ev.Transfer.Direction == blob.Receive {
 				a.failed[ev.AttID] = ev.Err != nil
@@ -283,9 +298,12 @@ func (a *App) applyEvents(events []engine.Event) {
 						Title: "已接收文件", Body: ev.Transfer.FileName})
 				}
 			}
-			progress, feed = true, a.page != settingsPage
+			progress, sendEvents = true, true
+			if !a.deferFeedFor(ev) {
+				feed = a.page != settingsPage
+			}
 		case engine.EventProgress:
-			progress = true
+			progress, sendEvents = true, true
 		case engine.EventSafetyValve:
 			safety, feed = true, a.page != settingsPage
 		case engine.EventError:
@@ -317,13 +335,17 @@ func (a *App) applyEvents(events []engine.Event) {
 		changed := a.active.Sync(a.engine.ActiveTransfers())
 		progress = (changed || feed) && a.page != settingsPage && a.feedHasTransfer(events)
 	}
+	batchChanged := false
+	if sendEvents {
+		batchChanged = a.updateSendBatches(events)
+	}
 	if safety {
 		const title = "部分文件未自动下载"
 		a.toast.Show(title)
 		a.notify(mygo.NotificationOptions{ID: "localink-disk-protection", Title: title,
 			Body: "在会话中仍可手动下载文件。", Silent: true})
 	}
-	if nearby || progress || safety {
+	if nearby || progress || batchChanged || safety {
 		a.invalidate()
 	}
 }
@@ -363,6 +385,9 @@ func (a *App) feedHasTransfer(events []engine.Event) bool {
 	for i := max(0, first); i < min(len(cards), last); i++ {
 		card := cards[i]
 		for _, att := range card.files {
+			if a.isBatchedFile(att.AttID) {
+				continue
+			}
 			for _, ev := range events {
 				if att.AttID == ev.AttID && (ev.Type == engine.EventProgress || ev.Type == engine.EventTransferDone) {
 					return true

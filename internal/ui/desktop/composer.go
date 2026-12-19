@@ -211,6 +211,10 @@ func (a *App) drop(paths []string) {
 	paths = slices.Clone(paths)
 	send := func(peer string) {
 		a.closeModal()
+		if len(paths) > 1 {
+			a.sendDroppedFiles(peer, paths)
+			return
+		}
 		a.do("发送文件", func() error {
 			if peer == "" {
 				return errors.New("请选择接收设备")

@@ -95,6 +95,7 @@ func (a *App) layout(p theme.Palette) {
 			a.incomingPairView(p)
 		}
 	})
+	a.sendProgress(p)
 	a.toast.Draw(p)
 }
 

@@ -47,7 +47,29 @@ func (e *Engine) SendFiles(ctx context.Context, peer string, paths []string) ([]
 	return e.SendNativeFiles(ctx, peer, refs)
 }
 
+// FileSendProgress reports files prepared from disk and files durably queued.
+// Prepared and Queued can differ while image metadata is collected before a
+// media group is inserted.
+type FileSendProgress struct {
+	Prepared int
+	Queued   int
+	Total    int
+}
+
+// SendFilesWithProgress is SendFiles with progress for UI batching.
+func (e *Engine) SendFilesWithProgress(ctx context.Context, peer string, paths []string, progress func(FileSendProgress)) ([]storage.Message, error) {
+	refs := make([]mobilebridge.NativeFileRef, 0, len(paths))
+	for _, path := range paths {
+		refs = append(refs, mobilebridge.NativeFileRef{Locator: path})
+	}
+	return e.sendNativeFiles(ctx, peer, refs, progress)
+}
+
 func (e *Engine) SendNativeFiles(ctx context.Context, peer string, refs []mobilebridge.NativeFileRef) ([]storage.Message, error) {
+	return e.sendNativeFiles(ctx, peer, refs, nil)
+}
+
+func (e *Engine) sendNativeFiles(ctx context.Context, peer string, refs []mobilebridge.NativeFileRef, progress func(FileSendProgress)) ([]storage.Message, error) {
 	r, err := e.running()
 	if err != nil {
 		return nil, err
@@ -56,7 +78,7 @@ func (e *Engine) SendNativeFiles(ctx context.Context, peer string, refs []mobile
 	if saf {
 		r.safMu.Lock()
 	}
-	sent, err := r.sendNativeFiles(ctx, peer, refs)
+	sent, err := r.sendNativeFiles(ctx, peer, refs, progress)
 	if saf {
 		r.safMu.Unlock()
 		r.maintainSAF(ctx)
@@ -64,10 +86,17 @@ func (e *Engine) SendNativeFiles(ctx context.Context, peer string, refs []mobile
 	return sent, err
 }
 
-func (r *runtime) sendNativeFiles(ctx context.Context, peer string, refs []mobilebridge.NativeFileRef) ([]storage.Message, error) {
+func (r *runtime) sendNativeFiles(ctx context.Context, peer string, refs []mobilebridge.NativeFileRef, progress func(FileSendProgress)) ([]storage.Message, error) {
 	if len(refs) == 0 {
 		return nil, errors.New("no files selected")
 	}
+	prepared, queued, total := 0, 0, len(refs)
+	report := func() {
+		if progress != nil {
+			progress(FileSendProgress{Prepared: prepared, Queued: queued, Total: total})
+		}
+	}
+	report()
 	var images, files []storage.Attachment
 	var sent []storage.Message
 	for _, ref := range refs {
@@ -80,12 +109,16 @@ func (r *runtime) sendNativeFiles(ctx context.Context, peer string, refs []mobil
 				return sent, err
 			}
 			sent = append(sent, msg)
+			prepared, queued = prepared+1, queued+1
+			report()
 			continue
 		}
 		att, err := r.nativeReference(ctx, ref)
 		if err != nil {
 			return sent, err
 		}
+		prepared++
+		report()
 		if strings.HasPrefix(att.MIMEType, "image/") {
 			images = append(images, att)
 		} else {
@@ -100,6 +133,8 @@ func (r *runtime) sendNativeFiles(ctx context.Context, peer string, refs []mobil
 			return sent, err
 		}
 		sent = append(sent, msg)
+		queued += n
+		report()
 		images = images[n:]
 	}
 	for _, file := range files {
@@ -108,6 +143,8 @@ func (r *runtime) sendNativeFiles(ctx context.Context, peer string, refs []mobil
 			return sent, err
 		}
 		sent = append(sent, msg)
+		queued++
+		report()
 	}
 	return sent, nil
 }

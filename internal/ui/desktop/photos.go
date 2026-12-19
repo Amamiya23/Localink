@@ -66,6 +66,9 @@ func (a *App) gallery(p theme.Palette, item card, width float32, quiet *ui.Signa
 		})
 	}
 	for _, att := range item.files {
+		if a.isBatchedFile(att.AttID) {
+			continue
+		}
 		_, transferring := a.active[att.AttID]
 		if transferring || !available(att) || att.Local.State == storage.StagingTemp || att.Local.State == storage.LocalRef {
 			ui.Column().Key("state-" + att.AttID).Style(s.Align(s.Stretch)).Children(func() {
