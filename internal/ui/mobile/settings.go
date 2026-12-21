@@ -33,7 +33,7 @@ func (a *App) refreshSettings() {
 			if revision == a.settingsSeq {
 				a.settings = settings
 				a.settingsLoaded = revision
-					a.checkAndroidUpdate(false)
+				a.checkAndroidUpdate(false)
 				if loadStats && err == nil {
 					a.stats = stats
 				}
@@ -54,8 +54,14 @@ func (a *App) set(key string, val any) {
 }
 
 func (a *App) settingsView(p theme.Palette) {
+	safe := ui.Current().SafeArea()
 	ui.ScrollView().Key("settings-scroll").Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, dockClearance, 0), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Gap(16), s.Align(s.Stretch),
+			s.Dynamic(func() s.Attr {
+				return s.Padding(contentTopInset(safe.Get().Top, mobileHeaderHeight)+4, 0, dockClearance, 0)
+			}),
+		).Children(func() {
 			settingsGroup(p, "常规", func() {
 				name := func() string { a.revision.Get(); return setting[string](a, "device.display_name") }
 				actionRow(p, "本机名称", "编辑本机名称", name, func() {
@@ -85,6 +91,23 @@ func (a *App) settingsView(p theme.Palette) {
 					return labels[0]
 				}
 				choiceRow(p, "外观", "外观", selected, choices)
+				divider(p)
+				materials := make([]components.Action, 0, len(dockMaterialOptions))
+				for _, option := range dockMaterialOptions {
+					option := option
+					materials = append(materials, components.Action{Label: option.label, Run: func() { a.set(dockMaterialKey, option.id) }})
+				}
+				materialLabel := func() string {
+					a.revision.Get()
+					current := a.dockMaterial()
+					for _, option := range dockMaterialOptions {
+						if option.id == current {
+							return option.label
+						}
+					}
+					return dockMaterialOptions[0].label
+				}
+				choiceRow(p, "底部玻璃", "更改底部玻璃", materialLabel, materials)
 			})
 			settingsGroup(p, "传输与存储", func() {
 				a.toggle(p, "mobile.media_save_to_album", "自动保存到相册")

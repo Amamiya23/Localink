@@ -228,53 +228,64 @@ func (a *App) closeCamera() {
 }
 
 func (a *App) addDevice(p theme.Palette) {
-	a.header(p, "添加设备", "", func() { a.navigate(a.returnTab) }, func() {
-		components.Button(p, "我的二维码", false, false, func() {
-			a.closeCamera()
-			a.navigate(qrScreen)
+	safe := ui.Current().SafeArea()
+	ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch),
+				s.Dynamic(func() s.Attr {
+					return s.Padding(contentTopInset(safe.Get().Top, mobileHeaderHeight), 0, 0, 0)
+				}),
+			).Children(func() {
+				ui.Dynamic(func() {
+					a.revision.Get()
+					a.nearbyList(p)
+					if a.camera != nil {
+						ui.WebView(a.camera).Style(s.Height(206), s.Width(s.Fill), s.Radius(24), s.Overflow(s.Clip)).Label("相机扫码预览")
+						components.Button(p, "关闭相机", false, false, a.closeCamera).Style(s.AlignSelf(s.Center))
+					} else {
+						a.scannerPlaceholder(p)
+					}
+					if op := a.pairOp; op != nil {
+						surface(p, "等待配对", func() {
+							ui.Text("等待 "+op.name).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold))
+							if op.sas != "" {
+								a.sas(p, op.sas)
+							}
+							components.Button(p, "取消", false, false, a.cancelPair).Style(s.AlignSelf(s.End))
+						})
+					}
+				})
+				a.codePair(p)
+				ui.Dynamic(func() {
+					a.revision.Get()
+					if a.pairErr != nil {
+						ui.Text(pairError(a.pairErr)).Style(s.FontSize(theme.ControlSize), s.TextColor(p.RedText))
+					}
+				})
+				components.Button(p, "找不到设备？", false, false, func() {
+					a.modal = func() {
+						components.DiscoveryModal(a.palette(), a.closeModal, func() {
+							a.closeModal()
+							a.probe()
+						}, func() {
+							a.showManual, a.pairTarget = true, ""
+							a.closeModal()
+							a.invalidate()
+						})
+					}
+					a.updateDialog()
+				}).Style(s.AlignSelf(s.Start))
+			})
 		})
-	})
-	ui.ScrollView().Scrollbars(false).TrackScroll(a.pageScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(13), s.Align(s.Stretch)).Children(func() {
-			ui.Dynamic(func() {
-				a.revision.Get()
-				a.nearbyList(p)
-				if a.camera != nil {
-					ui.WebView(a.camera).Style(s.Height(206), s.Width(s.Fill), s.Radius(24), s.Overflow(s.Clip)).Label("相机扫码预览")
-					components.Button(p, "关闭相机", false, false, a.closeCamera).Style(s.AlignSelf(s.Center))
-				} else {
-					a.scannerPlaceholder(p)
-				}
-				if op := a.pairOp; op != nil {
-					surface(p, "等待配对", func() {
-						ui.Text("等待 "+op.name).Style(s.FontSize(theme.BodySize), s.FontWeight(s.Bold))
-						if op.sas != "" {
-							a.sas(p, op.sas)
-						}
-						components.Button(p, "取消", false, false, a.cancelPair).Style(s.AlignSelf(s.End))
-					})
-				}
+		a.mobileStatusScrim(p, a.pageScroll, func() float32 { return mobileHeaderHeight })
+		topLayer(func() {
+			a.header(p, "添加设备", "", func() { a.navigate(a.returnTab) }, func() {
+				components.Button(p, "我的二维码", false, false, func() {
+					a.closeCamera()
+					a.navigate(qrScreen)
+				})
 			})
-			a.codePair(p)
-			ui.Dynamic(func() {
-				a.revision.Get()
-				if a.pairErr != nil {
-					ui.Text(pairError(a.pairErr)).Style(s.FontSize(theme.ControlSize), s.TextColor(p.RedText))
-				}
-			})
-			components.Button(p, "找不到设备？", false, false, func() {
-				a.modal = func() {
-					components.DiscoveryModal(a.palette(), a.closeModal, func() {
-						a.closeModal()
-						a.probe()
-					}, func() {
-						a.showManual, a.pairTarget = true, ""
-						a.closeModal()
-						a.invalidate()
-					})
-				}
-				a.updateDialog()
-			}).Style(s.AlignSelf(s.Start))
 		})
 	})
 }
@@ -407,19 +418,25 @@ func (a *App) codeRow(p theme.Palette) {
 
 func (a *App) myQR(p theme.Palette) {
 	c := ui.Current()
-	a.header(p, "我的二维码", "", func() { a.navigate(addScreen) }, nil)
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(19), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		visible := a.qr != nil && c.Now().Before(a.session.ExpiresAt)
-		ui.Column().Style(s.Width(244), s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Radius(24), s.Background(p.Paper)).
-			Label("本机配对二维码").Children(func() {
-			if visible {
-				ui.Image(a.qr).Fit(ui.Contain).Style(s.Width(220), s.Height(220))
-			} else {
-				ui.Text("二维码已过期").Style(s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
-			}
+	safe := c.SafeArea()
+	ui.Column().Style(
+		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch),
+		s.Dynamic(func() s.Attr { return s.Padding(safe.Get().Top + mobileRootTop) }),
+	).Children(func() {
+		a.header(p, "我的二维码", "", func() { a.navigate(addScreen) }, nil)
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(19), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			visible := a.qr != nil && c.Now().Before(a.session.ExpiresAt)
+			ui.Column().Style(s.Width(244), s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Radius(24), s.Background(p.Paper)).
+				Label("本机配对二维码").Children(func() {
+				if visible {
+					ui.Image(a.qr).Fit(ui.Contain).Style(s.Width(220), s.Height(220))
+				} else {
+					ui.Text("二维码已过期").Style(s.TextColor(theme.Resolve(theme.Light, false).TextSecondary))
+				}
+			})
+			ui.Column().Style(s.Width(282), s.Padding(14), s.Radius(18), s.Background(p.BGSurface)).Children(func() { a.codeRow(p) })
+			components.Button(p, "复制配对链接", false, false, func() { a.copyText(a.session.QRURI) }).Disabled(!visible)
 		})
-		ui.Column().Style(s.Width(282), s.Padding(14), s.Radius(18), s.Background(p.BGSurface)).Children(func() { a.codeRow(p) })
-		components.Button(p, "复制配对链接", false, false, func() { a.copyText(a.session.QRURI) }).Disabled(!visible)
 	})
 }
 

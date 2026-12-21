@@ -423,8 +423,9 @@ func TestMobileGalleryAndPreviewRespectInsets(t *testing.T) {
 	if back := visible(t, v, "返回"); back.Y < 36 || back.Y >= 60 {
 		t.Fatalf("chat applied the top inset more than once: %+v", back)
 	}
-	if screen.RGBAAt(2, 2) != screen.RGBAAt(2, 90) {
-		t.Fatal("window background changed color across the status bar")
+	// The frosted chat bar is one surface across the status bar and header.
+	if colorDelta(screen.RGBAAt(2, 2), screen.RGBAAt(2, 50)) > 2 {
+		t.Fatal("chat bar surface changed color across the status bar")
 	}
 
 	click(t, v, "photo.png")
@@ -547,8 +548,12 @@ func TestMobileSettingsScroll(t *testing.T) {
 	v.Advance(3 * time.Second)
 	end := v.Stats()
 	t.Logf("scroll frames=%d painted=%d arranged=%d", end.Frames-start.Frames, end.Painted-start.Painted, end.Arranged-start.Arranged)
-	if end.Made != start.Made || end.Measured != start.Measured || end.Bindings != start.Bindings || end.Layers != start.Layers {
+	if end.Made != start.Made || end.Measured != start.Measured || end.Layers != start.Layers {
 		t.Fatalf("unexpected work during scroll: %+v -> %+v", start, end)
+	}
+	// The top scrim's live opacity binds to the scroll signal, at most once a frame.
+	if extra := end.Bindings - start.Bindings; extra > end.Frames-start.Frames {
+		t.Fatalf("scroll ran %d bindings in %d frames", extra, end.Frames-start.Frames)
 	}
 	v.Advance(time.Second)
 	if v.Stats().Frames != end.Frames || v.FingersMoving() || v.Animating() || v.FrameRequested() || v.Timers() != 0 {

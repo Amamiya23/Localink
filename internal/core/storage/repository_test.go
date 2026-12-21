@@ -194,6 +194,7 @@ func TestSettingsDefaultsAndOverrides(t *testing.T) {
 		"storage.safety_valve_min_free_gb": 5, "storage.safety_valve_max_file_gb": 0,
 		"mobile.auto_check_updates":  true,
 		"mobile.media_save_to_album": true, "mobile.lazy_pull_threshold_mb": 20,
+		"mobile.dock_material": "liquid",
 		"network.stealth_mode": false, "network.stealth_allow_trusted_probe": false,
 		"network.prefer_physical_nic": true, "network.listen_port": 53318,
 	}

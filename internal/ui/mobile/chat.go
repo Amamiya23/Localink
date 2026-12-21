@@ -28,29 +28,35 @@ import (
 
 func (a *App) chat(p theme.Palette) {
 	peer := a.peer
-	type heading struct{ name, endpoint string }
-	ui.DynamicOn(func() heading {
-		a.revision.Get()
-		endpoint := ""
-		if !a.online[peer] {
-			endpoint = "离线"
-			if seen := a.deviceInfo[peer].LastSeenAt; seen > 0 {
-				endpoint += " · 上次活跃 " + time.UnixMilli(seen).Format("01-02 15:04")
-			}
-		}
-		return heading{a.peerName(peer), endpoint}
-	}, func(h heading) {
-		a.header(p, h.name, h.endpoint, func() { a.navigate(a.returnTab) }, func() {
-			a.searchButton(p, "搜索此会话")
-			components.IconButton(p, components.More, 36, "更多设备操作", true, false, func() { a.deviceMenu(peer) }).Style(s.Radius(18))
+	band := func() float32 { a.revision.Get(); return headerBand(a.searchOpen) }
+	ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		a.timeline(p, band)
+		a.chatTopBar(p, band)
+		topLayer(func() {
+			type heading struct{ name, endpoint string }
+			ui.DynamicOn(func() heading {
+				a.revision.Get()
+				endpoint := ""
+				if !a.online[peer] {
+					endpoint = "离线"
+					if seen := a.deviceInfo[peer].LastSeenAt; seen > 0 {
+						endpoint += " · 上次活跃 " + time.UnixMilli(seen).Format("01-02 15:04")
+					}
+				}
+				return heading{a.peerName(peer), endpoint}
+			}, func(h heading) {
+				a.header(p, h.name, h.endpoint, func() { a.navigate(a.returnTab) }, func() {
+					a.searchButton(p, "搜索此会话")
+					components.IconButton(p, components.More, 36, "更多设备操作", true, false, func() { a.deviceMenu(peer) }).Style(s.Radius(18))
+				})
+			})
+			a.searchField(p)
 		})
 	})
-	a.searchField(p)
-	a.timeline(p)
 	a.composer(p, peer)
 }
 
-func (a *App) timeline(p theme.Palette) {
+func (a *App) timeline(p theme.Palette, band func() float32) {
 	type state struct{ empty, error, chat bool }
 	ui.DynamicOn(func() state {
 		a.revision.Get()
@@ -106,7 +112,11 @@ func (a *App) timeline(p theme.Palette) {
 			if chat {
 				list.FollowEnd().FollowAnimation(components.ChatFollow)
 			}
-			list.Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(6, 0)).TrackScroll(scroll).Label("内容列表")
+			safe := ui.Current().SafeArea()
+			list.Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+				s.Dynamic(func() s.Attr {
+					return s.Padding(contentTopInset(safe.Get().Top, band())+6, 0, 6, 0)
+				})).TrackScroll(scroll).Label("内容列表")
 			ui.Effect(func() {
 				a.revision.Get()
 				if a.scrollTo >= 0 {
@@ -311,7 +321,7 @@ func (a *App) fileCard(p theme.Palette, att storage.Attachment, local, delivered
 		case storage.SourceModified:
 			components.StateBadge(p, components.Warning, "源文件已更新")
 			if att.Local.Locator == "" {
-			components.Button(p, "下载最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill))
+				components.Button(p, "下载最新版", true, false, func() { a.pull(att) }).Style(s.Width(s.Fill))
 			}
 		case storage.SourceMissing:
 			label := "原文件已移动或删除"

@@ -123,6 +123,11 @@ func validateSetting(key string, data json.RawMessage) error {
 			key == "ui.theme" && s != "system" && s != "light" && s != "dark" {
 			return invalid
 		}
+	case "mobile.dock_material":
+		var material string
+		if json.Unmarshal(data, &material) != nil || (material != "liquid" && material != "frosted") {
+			return invalid
+		}
 	case "storage.thumb_cache_limit_mb", "storage.safety_valve_min_free_gb", "storage.safety_valve_max_file_gb", "mobile.lazy_pull_threshold_mb", "network.listen_port":
 		var n int64
 		if bytes.Equal(data, []byte("null")) || json.Unmarshal(data, &n) != nil || n < 0 || key == "network.listen_port" && (n < 1 || n > 65535) {

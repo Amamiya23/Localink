@@ -31,6 +31,7 @@ func defaultSettings() map[string]json.RawMessage {
 		"mobile.auto_check_updates":           json.RawMessage(`true`),
 		"mobile.media_save_to_album":          json.RawMessage(`true`),
 		"mobile.lazy_pull_threshold_mb":       json.RawMessage(`20`),
+		"mobile.dock_material":                json.RawMessage(`"liquid"`),
 		"network.stealth_mode":                json.RawMessage(`false`),
 		"network.stealth_allow_trusted_probe": json.RawMessage(`false`),
 		"network.prefer_physical_nic":         json.RawMessage(`true`),
