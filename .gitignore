@@ -36,6 +36,7 @@ coverage/
 venv/
 # 本机 AI 开发工具与记忆，不纳入开源仓库
 /.agents/
+/.claude/
 /.codex/
 /.trellis/
 /AGENTS.md
