@@ -6,32 +6,22 @@ Go 模块固定 MyGo v1.0.0-beta.14。各平台的 `mygo-plugin.json` 位于 Go 
 
 Android 打包默认交付精简版 APK（2026-12-15 真机验收通过）。默认使用 ARM64 并压缩原生库，目标设备不支持 ARM64 时按设备 ABI 选择单架构。需要通用包时显式指定 `-Arch universal`。
 
-在 Windows 上安装 PowerShell 7、Android Studio、JDK 21、Android SDK Platform 36、Build Tools 和 NDK 28.2.13676358。从仓库根目录运行以下命令。
+在 Windows 上安装 PowerShell 7、Android Studio、JDK 21、Android SDK Platform 36、Build Tools 和 NDK 28.2.13676358。本地打包并覆盖安装测试机时，从仓库根目录直接运行：
 
 ```powershell
-pwsh -NoProfile -File scripts/build-android.ps1
+pwsh -NoProfile -File scripts/build-android.ps1 -Install
 ```
 
-APK 的实际路径以 MyGo 输出为准。若安装时报签名不一致，使用同一签名重新构建，或在可丢弃数据的测试机上卸载旧包。包名为 `app.localink.desktop`，最低 API 29，以使用 MediaStore 的 pending 写入。Android 13 及具备 Photo Picker 系统扩展的设备使用系统 Photo Picker，较早系统使用 SAF 选择图片和视频。提供器授予持久读权限时直接保留 `content://` 引用。只有临时读权限时，发送会将文件复制到应用管理的暂存目录。SAF 持久引用受 400 条历史安全线治理。
+只需构建 APK 时去掉 `-Install`。脚本会自动选择当前唯一的在线设备；多设备或 `adb devices -l` 同时出现 `offline` 记录时传 `-Serial <serial>`。脚本会在构建前核对手机 ABI，默认 `arm64` 对应 `arm64-v8a`，其他架构用 `-Arch arm`（`armeabi-v7a`）、`-Arch amd64`（`x86_64`），跨架构分发可用 `-Arch universal`。安装时 Android 会另存解压后的原生库，如优先减少安装后占用，可加 `-Uncompressed`。
 
-Windows 上构建并覆盖安装 Android APK 的常见坑与一步到位流程：
+[Windows 测试包脚本](../scripts/build-android.ps1) 已封装以下流程，不要手工重复：
 
-1. **JDK 版本**：Gradle 需要 JDK 17+。若系统默认 `JAVA_HOME` 为 JDK 11，先在当前 PowerShell 会话切换为 Android Studio 内置的 JBR（OpenJDK 21）：`$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'` 并把 `"$env:JAVA_HOME\bin"` 放到 `PATH` 最前。
-2. **SQLite CMake 路径转义**：MyGo v1.0.0-beta.13 在 Windows 下构建 SQLite 插件时可能报 `Invalid character escape`，用临时 Go workspace 复制模块并将 `build.gradle.kts` 里的路径替换为正斜杠。
-3. **避免覆盖安装报签名冲突**：MyGo 默认构建可能生成临时 debug 密钥，覆盖手机已有安装时触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。若需保留手机上的配对与聊天数据，构建完成后用 `apksigner` 按本机 `~/.android/debug.keystore`（alias `androiddebugkey`，密码 `android`）重签再执行 `adb install -r`。
-4. **多设备 / 离线条目**：`adb devices -l` 若同时出现 `offline` 记录与在线无线调试设备，必须传 `-s <serial>` 指定目标设备。
+1. **JDK 版本**：脚本切换到 Android Studio 内置 JBR（OpenJDK 21）并前置到 `PATH`，避免系统默认 JDK 11 触发 Gradle 报错。
+2. **SQLite CMake 路径转义**：脚本在 `.mygo/android-work` 缓存一份已把 `build.gradle.kts` 路径改成正斜杠的 MyGo 模块和固定 `go.work`，不再每次复制到随机临时目录；锁定版本的 MyGo CLI 缓存在 `.mygo/bin`。
+3. **覆盖安装签名**：MyGo 默认用临时 debug 密钥签名，覆盖手机已有安装会触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。脚本优先读取本机 `~/.localink/android-release.p12`（alias `localink`，密码来自 `ANDROID_KEYSTORE_PASSWORD` 或 `~/.localink/android-password.txt`）重签 APK，与手机已有 release 安装一致并保留配对与聊天数据；没有该密钥时才回退 `~/.android/debug.keystore`。不要输出密钥或密码，也不要用 debug 密钥手工重签已有 release 安装；若仍报签名不一致，先用 `apksigner verify --print-certs` 比对手机已安装 APK，仅在可丢弃数据时卸载旧包。
+4. **增量构建**：复用 `.mygo/android-work`、`.mygo/bin` 与 `.mygo/android` Gradle 缓存，热构建约 20–45 秒，首次冷构建约 2 分钟。本地迭代不要清理 `.mygo` 或手动停止 Gradle daemon。脚本完成后会验证 APK 签名；`-Install` 使用 `adb -s <serial> install -r` 覆盖安装并打印耗时。
 
-[Windows 测试包脚本](../scripts/build-android.ps1) 已处理上述 JDK、SQLite 路径和调试签名问题，并验证 APK 签名。安装时 Android 会另存解压后的原生库，如优先减少安装后占用，可加 `-Uncompressed`。脚本不自动安装，不改变常规 MyGo 构建或正式发布配置。
-
-需要安装时，先确认设备 ABI，再用对应 APK 覆盖安装。
-
-```powershell
-adb devices -l
-adb -s <serial> shell getprop ro.product.cpu.abilist
-adb -s <serial> install -r build/android-arm64/android/localink-0.1.0.apk
-```
-
-按设备 ABI 选择 `-Arch arm64`（arm64-v8a）、`-Arch arm`（armeabi-v7a）或 `-Arch amd64`（x86_64）。跨架构分发可用 `-Arch universal`。不同构建分别输出至 `build/android-<架构>[-uncompressed]/android/`，以脚本打印的 APK 路径为准。
+APK 输出至 `build/android-<架构>[-uncompressed]/android/localink-0.1.0.apk`，以脚本打印的路径为准。包名为 `app.localink.desktop`，最低 API 29，以使用 MediaStore 的 pending 写入。Android 13 及具备 Photo Picker 系统扩展的设备使用系统 Photo Picker，较早系统使用 SAF 选择图片和视频。提供器授予持久读权限时直接保留 `content://` 引用。只有临时读权限时，发送会将文件复制到应用管理的暂存目录。SAF 持久引用受 400 条历史安全线治理。
 
 在 Android 13 及以上的设置中允许 Localink 发通知，再观察前台服务进度。切到后台之前启动传输。Android 15 及以上对 `dataSync` 服务有平台时限。
 
