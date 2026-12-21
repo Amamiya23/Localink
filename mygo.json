@@ -9,6 +9,7 @@
   "icon": "assets/brand/png/localink-app-icon.png",
   "urlSchemes": ["localink"],
   "windows": {
+    "icon": "assets/brand/windows/localink-app-icon.ico",
     "installerInclude": "native/windows/installer.nsh"
   },
   "android": {

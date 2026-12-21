@@ -1,6 +1,6 @@
 # Localink 移动端构建与真机验收
 
-Go 模块固定 MyGo v1.0.0-beta.13。各平台的 `mygo-plugin.json` 位于 Go 依赖包目录，MyGo 从目标平台的 Go 依赖图发现插件。Kotlin 位于 `dev.mygo`，Swift 编入 MyGo 宿主。Go 调用 `mygo.Native(id).Call(ctx, method, args, reply)`，参数与结果使用 JSON。文件传输单次原生读取上限为 4 MiB，适配器把实际跨桥请求限制为 256 KiB，以控制 Base64 和 JNI/Swift 字符串所需的额外内存。快速指纹复用 Go 核心的 BLAKE3 算法。
+Go 模块固定 MyGo v1.0.0-beta.14。各平台的 `mygo-plugin.json` 位于 Go 依赖包目录，MyGo 从目标平台的 Go 依赖图发现插件。Kotlin 位于 `dev.mygo`，Swift 编入 MyGo 宿主。Go 调用 `mygo.Native(id).Call(ctx, method, args, reply)`，参数与结果使用 JSON。文件传输单次原生读取上限为 4 MiB，适配器把实际跨桥请求限制为 256 KiB，以控制 Base64 和 JNI/Swift 字符串所需的额外内存。快速指纹复用 Go 核心的 BLAKE3 算法。
 
 ## Android
 
@@ -69,7 +69,7 @@ done
 在本地的 `mygo.json` 的 `ios` 节填入 `team` 和 `"distribution": "development"`。需要指定 profile 时分别填入 `ios.provisioningProfile` 与对应 `ios.extensions[].provisioningProfile`。MyGo 对设备构建使用 provisioning profile 的 entitlement。项目预留扩展路径来自 `ios.extensions[].path`。
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14
 mygo doctor
 xcodebuild -project native/ios/ShareExtension/LocalinkShare.xcodeproj \
   -scheme LocalinkShare -configuration Release -sdk iphoneos \

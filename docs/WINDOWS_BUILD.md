@@ -1,6 +1,6 @@
 # Localink Windows 构建与测试
 
-在仓库根目录打开 PowerShell。Windows 构建脚本通过 uv 加载 resvg-py，在临时 Go 工作区调用项目锁定的 MyGo CLI，不改动模块缓存。
+在仓库根目录打开 PowerShell。使用项目锁定的 `go tool mygo` 构建；`mygo.json` 的 `windows.icon` 指向多尺寸 ICO，EXE 和 NSIS 安装器共用该图标。
 
 ## 本机测试（默认）
 
@@ -8,7 +8,7 @@
 
 ```powershell
 $env:CGO_ENABLED='0'
-uv run scripts/build-windows.py -skip-installer -platform windows/amd64 -o build/dev
+go tool mygo build -skip-installer -platform windows/amd64 -o build/dev
 ```
 
 直接运行 `build/dev/windows-amd64/Localink.exe`。移动或分享时，请保留同目录的 `Sqlitecore.dll`。
@@ -21,7 +21,7 @@ uv run scripts/build-windows.py -skip-installer -platform windows/amd64 -o build
 
 ```powershell
 $env:CGO_ENABLED='0'
-uv run scripts/build-windows.py -platform windows/amd64 -o build/installer
+go tool mygo build -platform windows/amd64 -o build/installer
 ```
 
 打开 `build/installer/windows-amd64/localink-setup-0.1.0-amd64.exe` 安装到当前用户，安装后从开始菜单或安装时创建的桌面快捷方式启动。安装器由 MyGo 使用 NSIS 构建，支持从 Windows 设置卸载。构建机缺少 NSIS 时，MyGo 会在首次构建时下载。
@@ -32,4 +32,4 @@ uv run scripts/build-windows.py -platform windows/amd64 -o build/installer
 
 ## Windows 图标
 
-[构建脚本](../scripts/build-windows.py) 为 EXE 和 NSIS 提供相同的 13 档图标。16、20、24 px 使用[各自的 SVG](../assets/brand/windows/)，30–48 px 使用 32 px 设计，64 px 及以上使用[主图标](../assets/brand/localink-app-icon.svg)。每档直接从矢量文件渲染。单独运行 `go tool mygo build` 会退回 MyGo 默认的单张 PNG 缩放方式。升级 MyGo 时需复核 CLI 的 `cmd/mygo/icon.go` 和 EXE 图标资源。
+[多尺寸 ICO](../assets/brand/windows/localink-app-icon.ico) 为 EXE 和 NSIS 提供相同的 13 档图标。16、20、24 px 使用[各自的 SVG](../assets/brand/windows/)，30–48 px 使用 32 px 设计，64 px 及以上使用[主图标](../assets/brand/localink-app-icon.svg)。每档直接从矢量文件渲染。该文件由 `uv run scripts/generate-windows-icon.py` 生成（通过 uv 加载 resvg-py），修改 SVG 后重新运行并提交 ICO。升级 MyGo 时需复核 CLI 对 `windows.icon` 的处理和 EXE 图标资源。
