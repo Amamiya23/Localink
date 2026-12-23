@@ -59,13 +59,12 @@ done
 在本地的 `mygo.json` 的 `ios` 节填入 `team` 和 `"distribution": "development"`。需要指定 profile 时分别填入 `ios.provisioningProfile` 与对应 `ios.extensions[].provisioningProfile`。MyGo 对设备构建使用 provisioning profile 的 entitlement。项目预留扩展路径来自 `ios.extensions[].path`。
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14
-mygo doctor
+go tool mygo doctor
 xcodebuild -project native/ios/ShareExtension/LocalinkShare.xcodeproj \
   -scheme LocalinkShare -configuration Release -sdk iphoneos \
   -derivedDataPath "$PWD/build/ios" CODE_SIGNING_ALLOWED=NO build
-mygo build -platform ios
-unzip -q dist/ios-arm64/localink-0.1.0.ipa -d build/ios/install
+go tool mygo build -platform ios -o build
+unzip -q build/ios-arm64/localink-0.1.0.ipa -d build/ios/install
 xcrun devicectl list devices
 xcrun devicectl device install app --device <UDID> build/ios/install/Payload/Localink.app
 ```
