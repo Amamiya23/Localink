@@ -34,10 +34,10 @@ coverage/
 .pytest_cache/
 .venv/
 venv/
-# 本机 AI 开发工具与记忆，不纳入开源仓库
+# 本机 AI 开发工具与私有文档，不纳入开源仓库
 /.agents/
 /.claude/
 /.codex/
-/.trellis/
 /AGENTS.md
-/.gitattributes
+/CLAUDE.md
+/docs/local/
